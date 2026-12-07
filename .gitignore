@@ -1,0 +1,60 @@
+# Prevent accidental commits of local artifacts, logs, and secrets.
+__pycache__/
+*.pyc
+
+# Local runs / logs / caches
+runs/
+checkpoints/
+evaluation_cache/
+dumped_candidates/
+**/checkpoints/
+**/evaluation_cache/
+**/dumped_candidates/
+logs/
+**/logs/
+**/nohup*.log
+**/*.nohup.log
+**/*.nohup.out
+
+# Common experiment trackers
+wandb/
+**/wandb/
+lightning_logs/
+**/lightning_logs/
+
+# Local scratch tables
+biao*.txt
+
+# Dataset build pipeline outputs (optional)
+repos/
+savedata/
+pulldata/
+pyggraph/
+taskdata/
+commit_processed/
+unconditional_label/
+issuedata/
+pulldata_wo_issue/
+new_issue_data/
+issue_classify_result_dataset/
+issue_partition*_result*.json
+issue_classify_result*.json
+
+# Large local packages
+*.tar.gz
+*.tgz
+*.zip
+
+# Local keys / tokens (never commit)
+GNN_Joint_Train/key
+
+# Codex planning artifacts (local only)
+task_plan.md
+findings.md
+progress.md
+
+# Local path binding for this release package
+configs/paths.env
+
+# Local one-off debug variants (do not commit)
+dalao_joint_train_arrange.py

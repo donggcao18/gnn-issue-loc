@@ -8,7 +8,6 @@ import torch
 import torch.nn.functional as F
 from torch_geometric.data import Data
 from torch_geometric.utils import k_hop_subgraph, subgraph
-from torch_sparse import SparseTensor
 
 
 logger = logging.getLogger(__name__)
@@ -56,6 +55,9 @@ def create_nhop_subgraph_fast(anchor_nodes: torch.Tensor,
             flow='source_to_target',
         )
         return subset
+
+    # The capped multi-hop path uses the optional sparse sampling backend.
+    from torch_sparse import SparseTensor
 
     # Build (or reuse) a CPU CSR adjacency for fast neighbor sampling.
     adj_t: Optional[SparseTensor] = getattr(graph_data, "_adj_t_cpu", None)

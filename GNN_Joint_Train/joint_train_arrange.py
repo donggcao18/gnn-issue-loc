@@ -891,7 +891,7 @@ def main():
                 code_embeddings = _get_repo_embeddings(repo_name, repo_embeddings, embedding_cache)
                 current_graph_data = _get_repo_graph_data(repo_name, repo_graphs, graph_cache)
                 edge_index = current_graph_data.edge_index
-                loss = trainer.train_step(
+                loss = trainer.train_on_issue(
                     issue_data,
                     code_embeddings,
                     edge_index,
@@ -900,7 +900,7 @@ def main():
                 )
             else:
                 issue_idx, queries, anchor_labels, gt_labels, extra_info = issue_data
-                loss = trainer.train_step(
+                loss = trainer.train_on_issue(
                     issue_data,
                     code_embeddings,
                     default_graph_data.edge_index,

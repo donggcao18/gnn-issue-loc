@@ -607,7 +607,7 @@ class QueryAwareTrainer:
                 self._maybe_log_pos0_skip(issue_idx, repo_name)
                 return None
 
-            query_embeddings = self.query_generator.generate_query_embeddings(queries, repo_name=repo_name)
+            query_embeddings = self.query_generator.get_embeddings(queries, repo_name=repo_name)
             # logger.info(f"after vllm memory {torch.cuda.max_memory_allocated()/1024**3}")
             if torch.isnan(query_embeddings).any() or torch.isinf(query_embeddings).any():
                 logger.warning(
@@ -880,7 +880,7 @@ class QueryAwareTrainer:
                     current_edge_index = current_graph_data.edge_index
                     graph_dev = current_edge_index.device
 
-                    query_embeddings = self.query_generator.generate_query_embeddings(queries, repo_name=repo_name)
+                    query_embeddings = self.query_generator.get_embeddings(queries, repo_name=repo_name)
                     if extra_info:
                         extractor_nodes = torch.tensor(extra_info['extractor_nodes'], device=graph_dev, dtype=torch.long)
                         num_nodes = (

@@ -6,14 +6,19 @@ source "$ROOT_DIR/configs/paths.env"
 
 : "${TEMP_CAND_DIR:?Please set TEMP_CAND_DIR in your shell before running.}"
 
+train_repos_file="${GREPO_TRAIN_REPOS_FILE:-$ROOT_DIR/configs/repos/repos_86.txt}"
+eval_repos_file="$(realpath -- "${GREPO_EVAL_REPOS_FILE:-$ROOT_DIR/configs/repos/eval_repos_9.txt}")"
+train_repo_names="$(awk '{ sub(/\r$/, "") } NF && $1 !~ /^#/ { print $1 }' "$train_repos_file")"
+mapfile -t train_repos <<< "$train_repo_names"
+
 RUN_DIR="$RUN_ROOT/reranker_corechange5_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$RUN_DIR"
 cd "$RUN_DIR"
 
 python3 "$ROOT_DIR/GNN_Joint_Train/joint_train_arrange.py" \
   --epochs 10 --joint_training \
-  --repos $(cat "$ROOT_DIR/configs/repos/repos_86.txt") \
-  --joint_test_repos_file "$ROOT_DIR/configs/repos/eval_repos_9.txt" \
+  --repos "${train_repos[@]}" \
+  --joint_test_repos_file "$eval_repos_file" \
   --anchor_root "$ANCHOR_ROOT" \
   --filtered_issue_ids_dir "$FILTERED_ISSUE_IDS_DIR" \
   --pyggraph_root "$PYGGRAPH_ROOT" \

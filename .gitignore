@@ -27,6 +27,7 @@ biao*.txt
 
 # Dataset build pipeline outputs (optional)
 repos/
+!/configs/repos/
 savedata/
 pulldata/
 pyggraph/

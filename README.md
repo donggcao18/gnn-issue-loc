@@ -74,6 +74,29 @@ bash examples/commands/03_eval_checkpoint.sh
 - **End-to-end zero-shot:** Also train the retriever with the evaluation repositories held out. Set `GET_EXCLUDE_EVAL_REPOS_FROM_TRAIN=1` when running the GETv2 training script and use the candidates from that run.
 - **Scaling:** Run `bash examples/commands/04_scaling_suite.sh` to compare rerankers trained on 10, 20, 40, and 77 repositories. This script already holds out the evaluation repositories during reranker training.
 
+### SWE-bench Verified repository holdout
+
+Use the 79-repository training list and five GREPO validation repositories to train and select models before evaluating on SWE-bench Verified. Use the [SWE-bench Verified repository list](configs/repos/eval_repo_swe_bench.txt) for the external evaluation. Each SWE-bench task needs inputs built from its issue text and base commit.
+
+From the repository root, set these overrides before building the temporal data or launching either training script.
+
+```bash
+export GREPO_TRAIN_REPOS_FILE="$PWD/configs/repos/repos_train_swe_bench_holdout.txt"
+export GREPO_EVAL_REPOS_FILE="$PWD/configs/repos/grepo_dev_swe_bench_holdout.txt"
+export DYGLIB_RUN_DIR="$PWD/runs/data/dyglib_swe_bench_holdout"
+source configs/paths.env
+
+python GNN_Joint_Train/build_grepo_joint_cochange_dyglib_dataset.py \
+  --repos_file "$GREPO_TRAIN_REPOS_FILE" \
+  --eval_repos_file "$GREPO_EVAL_REPOS_FILE" \
+  --filtered_issue_ids_dir "$FILTERED_ISSUE_IDS_DIR" \
+  --anchor_root "$ANCHOR_ROOT" \
+  --output_dir "$DYGLIB_RUN_DIR" \
+  --split_strategy train_only
+```
+
+Run the retriever and reranker commands above in the same shell. Set `TEMP_CAND_DIR` to the candidates from this holdout retriever run.
+
 ## Where to find the code
 
 | What to inspect | File or directory |

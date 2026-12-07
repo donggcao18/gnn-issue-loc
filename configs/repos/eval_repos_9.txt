@@ -1,0 +1,9 @@
+astropy
+dvc
+ipython
+pylint
+scipy
+sphinx
+streamlink
+xarray
+geopandas

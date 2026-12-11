@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT_DIR/configs/paths.env"
+python_bin="${PYTHON:-python3}"
 
 : "${TEMP_CAND_DIR:?Please set TEMP_CAND_DIR in your shell before running.}"
 
@@ -12,7 +13,7 @@ for scale in 10 20 40 77; do
   mkdir -p "$run_dir"
   cd "$run_dir"
 
-  python3 "$ROOT_DIR/GNN_Joint_Train/joint_train_arrange.py" \
+  "$python_bin" "$ROOT_DIR/GNN_Joint_Train/joint_train_arrange.py" \
     --epochs 10 --joint_training \
     --repos $(cat "$split_file") \
     --joint_test_repos_file "$ROOT_DIR/configs/repos/eval_repos_9.txt" \

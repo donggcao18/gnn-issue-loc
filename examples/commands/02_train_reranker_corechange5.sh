@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT_DIR/configs/paths.env"
+python_bin="${PYTHON:-python3}"
 
 : "${TEMP_CAND_DIR:?Please set TEMP_CAND_DIR in your shell before running.}"
 
@@ -15,7 +16,7 @@ RUN_DIR="$RUN_ROOT/reranker_corechange5_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$RUN_DIR"
 cd "$RUN_DIR"
 
-python3 "$ROOT_DIR/GNN_Joint_Train/joint_train_arrange.py" \
+"$python_bin" "$ROOT_DIR/GNN_Joint_Train/joint_train_arrange.py" \
   --epochs 10 --joint_training \
   --repos "${train_repos[@]}" \
   --joint_test_repos_file "$eval_repos_file" \

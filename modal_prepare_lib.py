@@ -35,6 +35,7 @@ def prepare():
             pip + [
                 "torch-geometric==2.6.1",
                 "numpy==1.26.4",
+                "pyarrow==19.0.1",
                 "pandas==2.2.3",
                 "safetensors==0.5.3",
                 "transformers==4.52.4",

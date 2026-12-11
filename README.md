@@ -49,6 +49,25 @@ bash scripts/data/verify_data_layout.sh
 
 Supply the benchmark's 86-repository list at `configs/repos/repos_86.txt`. Copy the included [nine-repository evaluation list](GNN_Joint_Train/eval_repos_9.txt) to `configs/repos/eval_repos_9.txt`. The scaling example also requires the subset lists under `configs/repos/repo_splits_scaling/`.
 
+### Run the GAT pilot on Modal
+
+The [Modal launcher](modal_grepo.py) builds the training image and opens an L4 shell. It reads the dataset from `/data/dataset` on `grepo-data` and saves query caches, splits, and checkpoints to `grepo-runs`. Create these Volumes in the same Modal environment and use Volume v2 for `grepo-runs`.
+
+From your local project root, build and check the shared image on a CPU container, then open the training shell.
+
+```bash
+modal run modal_grepo.py::check_dependencies
+modal shell modal_grepo.py::training_shell
+```
+
+Inside the shell, check CUDA and run the pilot.
+
+```bash
+cd /root/grepo
+python -c 'import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))'
+bash examples/commands/00_train_gat_pilot.sh && sync /runs
+```
+
 ### 2. Train the retriever and reranker
 
 ```bash

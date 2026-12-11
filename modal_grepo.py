@@ -1,8 +1,6 @@
-"""GREPO image and Volume mounts for the Modal training shell."""
+"""Run GREPO on Modal using the grepo-data and grepo-lib Volumes."""
 
-import shlex
 import subprocess
-import sys
 from pathlib import Path
 
 import modal
@@ -10,38 +8,17 @@ import modal
 
 local_root = Path(__file__).resolve().parent
 remote_root = "/root/grepo"
+library_python = "/opt/grepo-lib/venv-py311/bin/python"
+app = modal.App("grepo-training")
+data_volume = modal.Volume.from_name("grepo-data")
+lib_volume = modal.Volume.from_name("grepo-lib")
+volumes = {
+    "/data": data_volume,
+    "/opt/grepo-lib": lib_volume.with_mount_options(read_only=True),
+}
 
-training_paths = """\
-export GREPO_DATA_ROOT="${GREPO_DATA_ROOT:-/data/dataset}"
-export ANCHOR_ROOT="${ANCHOR_ROOT:-$GREPO_DATA_ROOT/03_graph_feature_construction/rewriter}"
-export PYGGRAPH_ROOT="${PYGGRAPH_ROOT:-$GREPO_DATA_ROOT/01_graph_construction/pyggraph}"
-export CONTENT_EMBEDDING_ROOT="${CONTENT_EMBEDDING_ROOT:-$GREPO_DATA_ROOT/04_node_content_embeddings/get_content_embedding}"
-export QUERY_CACHE_DIR="${QUERY_CACHE_DIR:-/runs/query_cache}"
-export FILTERED_ISSUE_IDS_DIR="${FILTERED_ISSUE_IDS_DIR:-/runs/filtered_issue_ids}"
-export DYGLIB_RUN_DIR="${DYGLIB_RUN_DIR:-/runs/dyglib}"
-export RUN_ROOT="${RUN_ROOT:-/runs/release_runs}"
-"""
-
-image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .pip_install("torch==2.7.0", index_url="https://download.pytorch.org/whl/cu126")
-    .pip_install(
-        "torch-geometric==2.6.1",
-        "numpy==1.26.4",
-        "pandas==2.2.3",
-        "safetensors==0.5.3",
-        "transformers==4.52.4",
-        "scikit-learn==1.6.1",
-        "datasets==3.3.2",
-        "tqdm==4.67.1",
-    )
-    .run_commands(
-        f"mkdir -p {remote_root}/configs",
-        f"printf '%s\\n' {shlex.join(training_paths.splitlines())} > {remote_root}/configs/paths.env",
-    )
-    .workdir(remote_root)
-)
-
+# Match the Python base image used by modal_prepare_lib.py.
+image = modal.Image.debian_slim(python_version="3.11").env({"PYTHONUNBUFFERED": "1"})
 for folder, pattern in (
     ("GNN_Joint_Train", "**/*.py"),
     ("tools", "**/*.py"),
@@ -50,39 +27,57 @@ for folder, pattern in (
     ("third_party/DyGLib", "**/*.py"),
 ):
     image = image.add_local_dir(
-        local_root / folder,
-        f"{remote_root}/{folder}",
+        local_root / folder, f"{remote_root}/{folder}",
         ignore=~modal.FilePatternMatcher(pattern),
     )
-
-app = modal.App("grepo-training")
-data_volume = modal.Volume.from_name("grepo-data")
-runs_volume = modal.Volume.from_name("grepo-runs")
+image = image.add_local_file(local_root / "configs/paths.modal.env", f"{remote_root}/configs/paths.env")
 
 
-@app.function(image=image)
-def check_dependencies():
-    """Build and check the training image on a CPU container."""
-    import torch
-
-    for script in (
-        "tools/prepare_query_cache.py",
-        "GNN_Joint_Train/joint_train_arrange.py",
-        "GNN_Joint_Train/train_get_issue_conditioned_temporal_retriever.py",
-    ):
-        subprocess.run(
-            [sys.executable, script, "--help"],
-            cwd=remote_root,
-            stdout=subprocess.DEVNULL,
-            check=True,
+def run_pipeline(arguments):
+    if not Path(library_python).is_file():
+        raise FileNotFoundError(
+            f"Missing {library_python}. Run modal run modal_prepare_lib.py::prepare first."
         )
-    print(f"GREPO dependency check passed (PyTorch {torch.__version__}, CUDA build {torch.version.cuda}).")
+    try:
+        subprocess.run(
+            [library_python, "-u", f"{remote_root}/tools/modal_pipeline.py", *arguments],
+            cwd=remote_root, check=True,
+        )
+    finally:
+        data_volume.commit()
 
 
-@app.function(
-    image=image,
-    gpu="L4",
-    volumes={"/data": data_volume.with_mount_options(read_only=True), "/runs": runs_volume},
-)
+@app.function(image=image, volumes=volumes, timeout=86400, cpu=4, memory=32768)
+def prepare(scope: str = "pilot", dataset_root: str = "", repos_file: str = ""):
+    """Validate artifacts and prepare query caches and issue splits on CPU."""
+    run_pipeline([
+        "--stage", "prepare", "--scope", scope,
+        "--dataset-root", dataset_root, "--repos-file", repos_file,
+    ])
+
+
+@app.function(image=image, volumes=volumes, timeout=86400, cpu=4, memory=32768)
+def check_dependencies():
+    run_pipeline(["--stage", "check"])
+
+
+@app.function(image=image, gpu="L4", volumes=volumes, timeout=86400, cpu=4, memory=32768)
+def train(
+    stage: str = "pilot", epochs: int = 0, max_issues: int = 0,
+    dataset_root: str = "", repos_file: str = "", scope: str = "holdout",
+    run_name: str = "", checkpoint: str = "", candidates: str = "",
+):
+    """Run pilot, gat, get, rerank, or eval, saving outputs under /data/runs."""
+    if stage not in {"pilot", "gat", "get", "rerank", "eval"}:
+        raise ValueError("stage must be pilot, gat, get, rerank, or eval")
+    run_pipeline([
+        "--stage", stage, "--epochs", str(epochs), "--max-issues", str(max_issues),
+        "--scope", "pilot" if stage == "pilot" else scope,
+        "--dataset-root", dataset_root, "--repos-file", repos_file,
+        "--run-name", run_name, "--checkpoint", checkpoint, "--candidates", candidates,
+    ])
+
+
+@app.function(image=image, gpu="L4", volumes=volumes, timeout=86400, cpu=4, memory=32768)
 def training_shell():
-    """Provide the image and mount configuration for the interactive shell."""
+    """Optional interactive shell using the same Volumes and environment."""

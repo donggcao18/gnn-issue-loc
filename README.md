@@ -49,26 +49,84 @@ bash scripts/data/verify_data_layout.sh
 
 Supply the benchmark's 86-repository list at `configs/repos/repos_86.txt`. Copy the included [nine-repository evaluation list](GNN_Joint_Train/eval_repos_9.txt) to `configs/repos/eval_repos_9.txt`. The scaling example also requires the subset lists under `configs/repos/repo_splits_scaling/`.
 
-### Run the GAT pilot on Modal
+### Run on Modal from Kaggle or a terminal
 
-The [Modal launcher](modal_grepo.py) builds a Python 3.11 training image and opens an L4 shell. It reads the dataset from `/data/dataset` on `grepo-data` and saves query caches, splits, and checkpoints to `grepo-runs`. Create these Volumes in the same Modal environment and use Volume v2 for `grepo-runs`.
+The [Modal launcher](modal_grepo.py) uses your two existing Volumes. It mounts `grepo-lib` at `/opt/grepo-lib` and runs its Python 3.11 environment. It detects the dataset at `/data/dataset`, `/data/Grepo_dataset`, or `/data` on `grepo-data`. All generated caches, issue splits, logs, and checkpoints are saved under `/data/runs` on `grepo-data`.
 
-From your local project root, build and check the shared image on a CPU container, then open the training shell.
+Use the same Modal environment in which you created the Volumes. With the Python 3.11 environment already installed on `grepo-lib`, check the training imports.
 
 ```bash
 modal run modal_grepo.py::check_dependencies
-modal shell modal_grepo.py::training_shell
 ```
 
-Inside the shell, check CUDA and run the pilot.
+Prepare the two pilot repositories on CPU, then launch a one-epoch GAT run on an L4.
 
 ```bash
-cd /root/grepo
-python -c 'import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))'
-bash examples/commands/00_train_gat_pilot.sh && sync /runs
+modal run modal_grepo.py::prepare --scope pilot
+modal run --detach modal_grepo.py::train --stage pilot
 ```
 
-For dependencies installed on `grepo-lib`, run `modal run modal_prepare_lib.py::prepare` to create `/opt/grepo-lib/venv-py311`. A training function using that environment must use a Python 3.11 base image, mount `grepo-lib` at `/opt/grepo-lib`, and launch the environment's `bin/python`. Set `PYTHON=/opt/grepo-lib/venv-py311/bin/python` when using the pilot script with that mount.
+The preparation step checks for missing files and Git LFS pointers, checks embedding dimensions, converts the query cache, and creates splits for eligible issues when split files are absent. Existing split files are reused. If your dataset is elsewhere within the Volume, pass `--dataset-root /data/your-folder` to both commands.
+
+In a Kaggle notebook, use the Modal client with your authentication environment variables already set. Set `project` to your checked-out copy of this repository and run the commands in separate cells.
+
+```python
+import subprocess
+import sys
+
+project = "/kaggle/working/gnn-issue-loc"
+
+subprocess.run(
+    [sys.executable, "-m", "modal", "run",
+     f"{project}/modal_grepo.py::prepare", "--scope", "pilot"],
+    check=True,
+)
+```
+
+```python
+subprocess.run(
+    [sys.executable, "-m", "modal", "run", "--detach",
+     f"{project}/modal_grepo.py::train", "--stage", "pilot"],
+    check=True,
+)
+```
+
+After the pilot, prepare the SWE-bench repository holdout and measure a capped GAT run before launching the full training run.
+
+```bash
+modal run modal_grepo.py::prepare --scope holdout
+modal run --detach modal_grepo.py::train --stage gat --epochs 1 --max-issues 500
+modal run --detach modal_grepo.py::train --stage gat --epochs 10
+```
+
+The holdout includes 79 GREPO repositories and uses five GREPO repositories for validation. Preparation reports missing artifacts instead of removing repositories from the experiment. For a smaller experiment, create a repository list under `configs/repos/` and pass its relative path with `--repos-file` to preparation and training. Include at least one of the five validation repositories.
+
+Each job prints its output directory under `/data/runs/jobs/`. That directory contains `run.json`, `training.log`, checkpoint files, and evaluation results. The CPU preparation report is `/data/runs/prepared_pilot.json` or `prepared_holdout.json`.
+
+For the temporal retriever and reranker experiment, the GETv2 stage builds co-change inputs from the saved training splits, trains the retriever, and exports candidates for every selected repository. Pass the printed candidate directory to the reranker.
+
+```bash
+modal run --detach modal_grepo.py::train --stage get --epochs 10
+modal run --detach modal_grepo.py::train --stage rerank --epochs 10 \
+  --candidates /data/runs/jobs/GET_RUN/export/dumped_candidates
+```
+
+Evaluate a GAT checkpoint on GREPO validation issues with the same scope used for training. Add the matching `--candidates` directory when evaluating a temporal reranker checkpoint.
+
+```bash
+modal run --detach modal_grepo.py::train --stage eval \
+  --checkpoint /data/runs/jobs/GAT_RUN/checkpoints/MODEL/epoch_end_epoch0_issueN.pth
+```
+
+Use an `epoch_end_*.pth` checkpoint to continue GAT training. The `--epochs` argument specifies the total target epoch count. GETv2 starts a fresh training run each time. Modal jobs have a 24-hour execution limit, so use completed GAT epochs as restart points for longer experiments.
+
+```bash
+modal run --detach modal_grepo.py::train --stage gat --epochs 10 \
+  --checkpoint /data/runs/jobs/GAT_RUN/checkpoints/MODEL/epoch_end_epoch0_issueN.pth
+modal volume ls grepo-data /runs/jobs
+```
+
+SWE-bench Verified remains the external evaluation dataset. These training commands compute GREPO validation metrics. SWE-bench evaluation requires a separate task adapter that constructs inputs at each benchmark base commit.
 
 ### 2. Train the retriever and reranker
 

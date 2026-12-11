@@ -51,7 +51,7 @@ Supply the benchmark's 86-repository list at `configs/repos/repos_86.txt`. Copy 
 
 ### Run the GAT pilot on Modal
 
-The [Modal launcher](modal_grepo.py) builds the training image and opens an L4 shell. It reads the dataset from `/data/dataset` on `grepo-data` and saves query caches, splits, and checkpoints to `grepo-runs`. Create these Volumes in the same Modal environment and use Volume v2 for `grepo-runs`.
+The [Modal launcher](modal_grepo.py) builds a Python 3.11 training image and opens an L4 shell. It reads the dataset from `/data/dataset` on `grepo-data` and saves query caches, splits, and checkpoints to `grepo-runs`. Create these Volumes in the same Modal environment and use Volume v2 for `grepo-runs`.
 
 From your local project root, build and check the shared image on a CPU container, then open the training shell.
 
@@ -67,6 +67,8 @@ cd /root/grepo
 python -c 'import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))'
 bash examples/commands/00_train_gat_pilot.sh && sync /runs
 ```
+
+For dependencies installed on `grepo-lib`, run `modal run modal_prepare_lib.py::prepare` to create `/opt/grepo-lib/venv-py311`. A training function using that environment must use a Python 3.11 base image, mount `grepo-lib` at `/opt/grepo-lib`, and launch the environment's `bin/python`. Set `PYTHON=/opt/grepo-lib/venv-py311/bin/python` when using the pilot script with that mount.
 
 ### 2. Train the retriever and reranker
 

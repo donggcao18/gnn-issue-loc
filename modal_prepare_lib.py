@@ -1,13 +1,14 @@
 """Populate grepo-lib from a notebook with modal run modal_prepare_lib.py::prepare."""
 
 import subprocess
+import sys
 from pathlib import Path
 
 import modal
 
 
 app = modal.App("grepo-prepare-lib")
-base_image = modal.Image.debian_slim(python_version="3.10")
+base_image = modal.Image.debian_slim(python_version="3.11")
 lib_volume = modal.Volume.from_name("grepo-lib")
 lib_mount = "/opt/grepo-lib"
 
@@ -20,10 +21,10 @@ lib_mount = "/opt/grepo-lib"
 )
 def prepare():
     """Install the GAT and GETv2 dependencies and persist the environment."""
-    python = Path(lib_mount) / "venv/bin/python"
+    python = Path(lib_mount) / "venv-py311/bin/python"
     try:
         if not python.exists():
-            subprocess.run(["python", "-m", "venv", str(python.parents[1])], check=True)
+            subprocess.run([sys.executable, "-m", "venv", str(python.parents[1])], check=True)
 
         pip = [str(python), "-m", "pip", "install", "--no-cache-dir"]
         subprocess.run(
@@ -56,7 +57,7 @@ model(nodes, edges, torch.randn(3, 32)).sum().backward()
 print(f'GAT forward/backward passed. PyTorch {torch.__version__}, CUDA build {torch.version.cuda}')
 """], check=True)
         packages = subprocess.check_output([str(python), "-m", "pip", "freeze"], text=True)
-        (Path(lib_mount) / "requirements-installed.txt").write_text(packages)
+        (python.parents[1] / "requirements-installed.txt").write_text(packages)
     finally:
         lib_volume.commit()
     print(f"grepo-lib is ready. Training Python: {python}")

@@ -23,7 +23,7 @@ export RUN_ROOT="${RUN_ROOT:-/runs/release_runs}"
 """
 
 image = (
-    modal.Image.debian_slim(python_version="3.10")
+    modal.Image.debian_slim(python_version="3.11")
     .pip_install("torch==2.7.0", index_url="https://download.pytorch.org/whl/cu126")
     .pip_install(
         "torch-geometric==2.6.1",

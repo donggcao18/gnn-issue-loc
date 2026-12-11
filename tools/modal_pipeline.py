@@ -1,0 +1,275 @@
+"""Execute GREPO stages with the interpreter installed on grepo-lib."""
+
+import argparse
+import gc
+import json
+import os
+import pickle
+import shlex
+import subprocess
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "GNN_Joint_Train"))
+
+
+def read_repos(path):
+    return [line.strip() for line in Path(path).read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith("#")]
+
+
+def repository_lists(scope, repos_file=""):
+    config = ROOT / "configs/repos"
+    filename = "pilot_repos.txt" if scope == "pilot" else "repos_train_swe_bench_holdout.txt"
+    source = ROOT / repos_file if repos_file else config / filename
+    repos = read_repos(source)
+    allowed = set(read_repos(config / "repos_train_swe_bench_holdout.txt"))
+    if len(repos) < 2 or len(set(repos)) != len(repos) or not set(repos) <= allowed:
+        raise ValueError("Choose at least two unique repositories from the SWE-bench holdout training list.")
+    eval_repos = repos if scope == "pilot" else [
+        repo for repo in read_repos(config / "grepo_dev_swe_bench_holdout.txt") if repo in repos
+    ]
+    if not eval_repos:
+        raise ValueError("Include a GREPO validation repository in the selected training list.")
+    return repos, eval_repos
+
+
+def dataset_paths(dataset_root, output_root, scope):
+    candidates = [Path(dataset_root)] if dataset_root else [
+        Path("/data/dataset"), Path("/data/Grepo_dataset"), Path("/data")
+    ]
+    matches = [path for path in candidates if (path / "01_graph_construction/pyggraph").is_dir()]
+    if len(matches) != 1:
+        raise ValueError("Pass --dataset-root pointing to the directory containing 01_graph_construction.")
+    dataset = matches[0].resolve()
+    output = Path(output_root).resolve()
+    return {
+        "dataset": dataset,
+        "output": output,
+        "anchor": dataset / "03_graph_feature_construction/rewriter",
+        "graph": dataset / "01_graph_construction/pyggraph",
+        "content": dataset / "04_node_content_embeddings/get_content_embedding",
+        "cache": output / "query_cache",
+        "splits": output / "filtered_issue_ids",
+        "temporal": output / f"dyglib_{scope}",
+    }
+
+
+def require_file(path):
+    if not path.is_file() or path.stat().st_size == 0:
+        raise FileNotFoundError(f"Missing input {path}")
+    with path.open("rb") as source:
+        if source.read(48).startswith(b"version https://git-lfs.github.com/spec/v1"):
+            raise ValueError(f"Git LFS pointer requires downloading the actual data: {path}")
+
+
+def validate_artifacts(paths, repos):
+    for repo in repos:
+        for path in (
+            paths["graph"] / f"{repo}.timed.pt",
+            paths["anchor"] / repo / "anchor_node.json",
+            paths["anchor"] / repo / "rewriter_output_post.json",
+            paths["content"] / repo / f"{repo}_embeddings.safetensors",
+            paths["dataset"] / "05_query_embeddings" / f"query_embeddings_output_{repo}"
+            / "issue_query_embeddings.safetensors",
+        ):
+            require_file(path)
+
+
+def execute(command):
+    print(shlex.join(str(arg) for arg in command), flush=True)
+    logfile = os.environ.get("GREPO_LOG_FILE")
+    if not logfile:
+        subprocess.run([str(arg) for arg in command], cwd=ROOT, check=True)
+        return
+    with open(logfile, "a", encoding="utf-8") as log:
+        log.write(shlex.join(str(arg) for arg in command) + "\n")
+        with subprocess.Popen([str(arg) for arg in command], cwd=ROOT, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace") as process:
+            for line in process.stdout:
+                print(line, end="", flush=True)
+                log.write(line)
+                log.flush()
+            if process.wait():
+                raise subprocess.CalledProcessError(process.returncode, command)
+
+
+def prepare_data(paths, repos, eval_repos, scope):
+    from bugloc_data import (
+        _load_graph_from_path, get_test_split_boundary, load_filtered_issue_ids,
+        prepare_training_data_fast, save_filtered_issue_ids,
+    )
+    from prepare_query_cache import prepare_repo_cache
+    from safetensors import safe_open
+
+    validate_artifacts(paths, repos)
+    paths["splits"].mkdir(parents=True, exist_ok=True)
+    report = []
+    for repo in repos:
+        graph = _load_graph_from_path(paths["graph"] / f"{repo}.timed.pt")
+        with safe_open(paths["content"] / repo / f"{repo}_embeddings.safetensors", framework="pt") as embeddings:
+            shape = embeddings.get_slice("embeddings").get_shape()
+        if len(shape) != 2 or shape[0] < graph.num_nodes:
+            raise ValueError(f"{repo} embedding shape {shape} does not cover {graph.num_nodes} graph nodes")
+        anchor = json.loads((paths["anchor"] / repo / "anchor_node.json").read_text())
+        rewriter = json.loads((paths["anchor"] / repo / "rewriter_output_post.json").read_text())
+        data = prepare_training_data_fast(rewriter, anchor, {}, graph)
+        ids = [int(sample[0]) for sample in data]
+        train_ids, test_ids, _ = load_filtered_issue_ids(repo, str(paths["splits"]))
+        if train_ids is None:
+            save_filtered_issue_ids(repo, ids, get_test_split_boundary(repo, ids), str(paths["splits"]))
+            train_ids, test_ids, _ = load_filtered_issue_ids(repo, str(paths["splits"]))
+        if train_ids & test_ids or not train_ids & set(ids):
+            raise ValueError(f"{repo} has overlapping splits or no eligible training issues")
+        if repo in eval_repos and not test_ids & set(ids):
+            raise ValueError(f"{repo} has no eligible validation issues")
+        prepare_repo_cache(paths["dataset"], paths["cache"], repo)
+        with (paths["cache"] / repo / "query_embeddings_cache.pkl").open("rb") as cache_file:
+            cache = pickle.load(cache_file)
+        if any(len(vector) != shape[1] for vector in cache.values()):
+            raise ValueError(f"{repo} query and code embedding dimensions differ")
+        report.append({"repo": repo, "valid_issues": len(ids), "train": len(train_ids & set(ids)),
+                       "gat_train": len(train_ids & set(ids)) if repo in eval_repos else len(ids),
+                       "validation": len(test_ids & set(ids)), "nodes": graph.num_nodes})
+        del graph, anchor, rewriter, data, cache
+        gc.collect()
+    manifest = paths["output"] / f"prepared_{scope}.json"
+    manifest.write_text(json.dumps({"dataset": str(paths["dataset"]), "repos": repos,
+                                    "eval_repos": eval_repos, "counts": report}, indent=2))
+    print(f"Prepared dataset report: {manifest}", flush=True)
+
+
+def gat_command(args, paths, repos, eval_repos, run_dir):
+    command = [
+        sys.executable, "-u", ROOT / "GNN_Joint_Train/joint_train_arrange.py",
+        "--joint_training", "--stream_joint_repos", "--repos", *repos,
+        "--joint_test_repos", *eval_repos,
+        "--anchor_root", paths["anchor"], "--pyggraph_root", paths["graph"],
+        "--content_embedding_root", paths["content"], "--query_cache_dir", paths["cache"],
+        "--query_cache_only", "--query_cache_strict", "--filtered_issue_ids_dir", paths["splits"],
+        "--lazy_graphs", "--lazy_embeddings", "--joint_train_shuffle_mode", "by_repo",
+        "--gnn_type", "gat", "--hidden_dim", "128", "--num_layers", "4", "--num_heads", "4",
+        "--norm_type", "none", "--dropout", "0.2", "--input_dropout", "0.05", "--edge_dropout", "0.15",
+        "--use_residual", "--residual_type", "concat", "--attention_dropout", "0.2",
+        "--mlp_layers", "3", "--mlp_dropout", "0.1", "--learning_rate", "1e-4", "--weight_decay", "0",
+        "--loss_type", "rank", "--num_hops", "1", "--inferer_num_hops", "1",
+        "--inferer_anchor_fix_positions", "--max_subgraph_size", "80000",
+        "--eval_freq", "-1", "--eval_at_end", "--save_checkpoint_freq", "0",
+        "--epochs", str(args.epochs), "--max_train_issues_per_epoch", str(args.max_issues),
+        "--checkpoint_dir", run_dir / "checkpoints", "--evaluation_cache_dir", run_dir / "evaluation",
+        "--input_dim", "7" if args.candidates else "6",
+    ]
+    if args.candidates:
+        directory = Path(args.candidates)
+        for repo in repos:
+            require_file(directory / f"{repo}.jsonl")
+        command.extend([
+            "--temporal_candidates_dir", directory, "--temporal_candidates_add_topn", "2000",
+            "--temporal_candidates_no_inject", "--temporal_candidates_score_transform", "auto",
+            "--temporal_candidates_score_feature", "--temporal_candidates_edge_gate",
+            "--temporal_candidates_edge_gate_style", "residual_sigmoid",
+            "--temporal_candidates_edge_gate_residual_alpha", "1.0",
+            "--temporal_candidates_edge_gate_mode", "max", "--temporal_candidates_edge_gate_gamma", "2.0",
+            "--temporal_candidates_edge_gate_combine", "multiply",
+            "--temporal_candidates_expand_hops", "1", "--temporal_candidates_expand_topk", "150",
+            "--temporal_candidates_expand_max_size", "80000",
+        ])
+    if args.checkpoint:
+        checkpoint = Path(args.checkpoint)
+        require_file(checkpoint)
+        if args.stage != "eval" and not checkpoint.name.startswith("epoch_end_"):
+            raise ValueError("Resume training from an epoch_end checkpoint.")
+        command.extend(["--resume_from", checkpoint])
+    if args.stage == "eval":
+        if not args.checkpoint:
+            raise ValueError("Evaluation requires --checkpoint.")
+        command.append("--eval_only")
+    return command
+
+
+def train_get(args, paths, repos, eval_repos, run_dir):
+    if args.checkpoint:
+        raise ValueError("GETv2 stage starts a new run. Use epoch-end checkpoints with the GAT stages.")
+    repos_path = run_dir / "repos.txt"
+    eval_path = run_dir / "eval_repos.txt"
+    repos_path.write_text("\n".join(repos) + "\n")
+    eval_path.write_text("\n".join(eval_repos) + "\n")
+    execute([
+        sys.executable, ROOT / "GNN_Joint_Train/build_grepo_joint_cochange_dyglib_dataset.py",
+        "--repos_file", repos_path, "--eval_repos_file", eval_path,
+        "--filtered_issue_ids_dir", paths["splits"], "--anchor_root", paths["anchor"],
+        "--output_dir", paths["temporal"], "--split_strategy", "train_only",
+    ])
+    base = [sys.executable, "-u", ROOT / "GNN_Joint_Train/train_get_issue_conditioned_temporal_retriever.py",
+            "--repos_file", repos_path, "--filtered_issue_ids_dir", paths["splits"],
+            "--anchor_root", paths["anchor"], "--dyglib_run_dir", paths["temporal"]]
+    execute(base + ["--run_dir", run_dir / "retriever", "--eval_repos_file", eval_path,
+                    "--epochs", str(args.epochs), "--max_train_issues_per_epoch", str(args.max_issues),
+                    "--no-dump_candidates"])
+    execute(base + ["--run_dir", run_dir / "export", "--eval_repos_file", repos_path,
+                    "--load_checkpoint", run_dir / "retriever/checkpoints/best.pt", "--only_dump_candidates",
+                    "--dump_candidates_split", "all", "--dump_candidates_topn", "2000", "--dump_prescore_topn", "2000"])
+    print(f"Temporal candidates: {run_dir / 'export/dumped_candidates'}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage", choices=["check", "prepare", "pilot", "gat", "get", "rerank", "eval"], required=True)
+    parser.add_argument("--scope", choices=["pilot", "holdout"], default="holdout")
+    parser.add_argument("--dataset-root", default="")
+    parser.add_argument("--output-root", default="/data/runs")
+    parser.add_argument("--repos-file", default="")
+    parser.add_argument("--epochs", type=int, default=0)
+    parser.add_argument("--max-issues", type=int, default=0)
+    parser.add_argument("--run-name", default="")
+    parser.add_argument("--checkpoint", default="")
+    parser.add_argument("--candidates", default="")
+    args = parser.parse_args()
+    if args.stage == "check":
+        execute([sys.executable, ROOT / "GNN_Joint_Train/joint_train_arrange.py", "--help"])
+        execute([sys.executable, ROOT / "GNN_Joint_Train/train_get_issue_conditioned_temporal_retriever.py", "--help"])
+        print("GREPO dependencies ready.")
+        return
+    if args.epochs < 0 or args.max_issues < 0:
+        parser.error("epochs and max-issues must be nonnegative")
+    if args.stage == "pilot":
+        args.scope = "pilot"
+    args.epochs = args.epochs or (1 if args.stage == "pilot" else 10)
+    paths = dataset_paths(args.dataset_root, args.output_root, args.scope)
+    repos, eval_repos = repository_lists(args.scope, args.repos_file)
+    if args.stage == "prepare":
+        prepare_data(paths, repos, eval_repos, args.scope)
+        return
+    manifest_path = paths["output"] / f"prepared_{args.scope}.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Run modal_grepo.py::prepare --scope {args.scope} before training.")
+    manifest = json.loads(manifest_path.read_text())
+    if (manifest["repos"], manifest["eval_repos"], manifest["dataset"]) != (repos, eval_repos, str(paths["dataset"])):
+        raise ValueError("The dataset or repository selection changed. Rerun the prepare stage.")
+    import torch
+    if not torch.cuda.is_available():
+        raise RuntimeError("Run training through modal_grepo.py::train to allocate a GPU.")
+    if args.stage == "rerank" and not args.candidates:
+        parser.error("rerank requires --candidates pointing to the GETv2 export directory")
+    token = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
+    name = args.run_name or f"{args.stage}_{args.scope}_{token}"
+    if Path(name).name != name or name in {".", ".."}:
+        parser.error("run-name must be a directory name")
+    run_dir = paths["output"] / "jobs" / name
+    run_dir.mkdir(parents=True, exist_ok=False)
+    (run_dir / "run.json").write_text(json.dumps(vars(args), indent=2))
+    os.environ["GREPO_LOG_FILE"] = str(run_dir / "training.log")
+    print(f"Run output: {run_dir}", flush=True)
+    if args.stage == "get":
+        train_get(args, paths, repos, eval_repos, run_dir)
+    else:
+        execute(gat_command(args, paths, repos, eval_repos, run_dir))
+    print(f"Completed {args.stage}: {run_dir}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

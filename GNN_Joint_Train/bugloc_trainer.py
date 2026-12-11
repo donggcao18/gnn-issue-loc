@@ -8,6 +8,7 @@ import pickle
 import random
 import re
 import traceback
+import tempfile
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -303,6 +304,7 @@ class QueryAwareTrainer:
             use_cache_only=bool(getattr(args, "query_cache_only", True)),
             cache_dir=cache_dir,
             target_level=target_level,
+            strict_cache=bool(getattr(args, "query_cache_strict", False)),
         )
         repo_name = args.repo if not args.joint_training else "joint_training"
         all_repos = args.repos if args.joint_training else [args.repo]
@@ -1340,6 +1342,13 @@ def save_checkpoint(model, optimizer, scheduler, epoch, issue_idx, best_f1, test
         'scheduler_state_dict': scheduler.state_dict() if scheduler is not None else None,
         'epoch': epoch,
         'issue_idx': issue_idx,
+        'epoch_complete': filename_prefix == "epoch_end",
+        'rng_state': {
+            'python': random.getstate(),
+            'numpy': np.random.get_state(),
+            'torch': torch.get_rng_state(),
+            'cuda': torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+        },
         'best_f1': best_f1,
         'test_metrics': test_metrics,
         'model_config': model_config,
@@ -1348,7 +1357,14 @@ def save_checkpoint(model, optimizer, scheduler, epoch, issue_idx, best_f1, test
     
     
     checkpoint_path = os.path.join(full_checkpoint_dir, f"{filename_prefix}_epoch{epoch}_issue{issue_idx}.pth")
-    torch.save(checkpoint, checkpoint_path)
+    with tempfile.NamedTemporaryFile(dir=full_checkpoint_dir, delete=False) as temp_file:
+        temp_path = temp_file.name
+    try:
+        torch.save(checkpoint, temp_path)
+        os.replace(temp_path, checkpoint_path)
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
     
     latest_path = os.path.join(full_checkpoint_dir, "latest_checkpoint.txt")
     with open(latest_path, 'w') as f:
@@ -1373,9 +1389,17 @@ def load_checkpoint(checkpoint_path, model, optimizer=None, scheduler=None):
 
     if scheduler is not None and 'scheduler_state_dict' in checkpoint and checkpoint['scheduler_state_dict'] is not None:
         scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
+    if optimizer is not None and 'rng_state' in checkpoint:
+        rng = checkpoint['rng_state']
+        random.setstate(rng['python'])
+        np.random.set_state(rng['numpy'])
+        torch.set_rng_state(rng['torch'])
+        if rng['cuda'] is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all(rng['cuda'])
     
     resume_info = {
         'epoch': checkpoint.get('epoch', 0),
+        'epoch_complete': checkpoint.get('epoch_complete', os.path.basename(checkpoint_path).startswith('epoch_end_')),
         'issue_idx': checkpoint.get('issue_idx', 0),
         'best_f1': checkpoint.get('best_f1', 0.0),
         'test_metrics': checkpoint.get('test_metrics', {}),

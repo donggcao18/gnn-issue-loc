@@ -185,6 +185,7 @@ def parse_args():
 
     # Query cache
     parser.add_argument("--query_cache_file", type=str, default="query_embeddings_cache.pkl", help="Query cache filename")
+    parser.add_argument("--query_cache_strict", action="store_true", help="Fail when a cached query embedding is missing")
     parser.add_argument(
         "--query_cache_dir",
         type=str,
@@ -411,6 +412,9 @@ def parse_args():
 
     parser.add_argument("--temporal_candidates_dir", type=str, default="", help="Temporal candidates JSONL dir (per repo)")
     parser.add_argument("--temporal_candidates_add_topn", type=int, default=0, help="Append Top-N candidates into pool")
+    parser.add_argument("--temporal_candidates_expand_hops", type=int, default=0, help="Expansion hops around temporal candidate seeds")
+    parser.add_argument("--temporal_candidates_expand_topk", type=int, default=0, help="Number of temporal candidates used as expansion seeds")
+    parser.add_argument("--temporal_candidates_expand_max_size", type=int, default=20000, help="Node budget for temporal candidate expansion")
     parser.add_argument(
         "--temporal_candidates_no_inject",
         action="store_true",
@@ -749,6 +753,7 @@ def main():
     trainer = QueryAwareTrainer(model=model, device=device, args=args, graph_data=default_graph_data)
 
     best_f1 = 0.0
+    start_epoch = 0
 
     # Resume training
     if args.resume_from:
@@ -756,6 +761,11 @@ def main():
         ckpt_epoch = int(resume_info.get("epoch", 0))
         ckpt_issue = int(resume_info.get("issue_idx", 0))
         best_f1 = float(resume_info.get("best_f1", 0.0))
+        if resume_info.get("epoch_complete", False):
+            start_epoch = ckpt_epoch + 1
+        elif not args.eval_only:
+            logger.warning("Checkpoint was saved during an epoch; restarting that epoch from the loaded weights")
+            start_epoch = ckpt_epoch
         logger.info(
             "Resumed from checkpoint: epoch=%d issue_idx=%d best_f1=%.4f",
             ckpt_epoch,
@@ -872,18 +882,26 @@ def main():
     logger.info("Eval frequency: %d issues", int(args.eval_freq))
     logger.info("Checkpoint frequency: %d issues", int(args.save_checkpoint_freq))
 
-    for epoch in range(args.epochs):
+    for epoch in range(start_epoch, args.epochs):
         model.train()
         total_loss = 0.0
         actual_train_count = 0
 
         if args.joint_training:
-            random.shuffle(train_data)
+            train_data.sort(key=lambda item: (item[-1], int(item[0])))
+            shuffle_mode = getattr(args, "joint_train_shuffle_mode", "global")
+            if shuffle_mode != "none":
+                random.Random(42 + epoch).shuffle(train_data)
 
         max_train = int(getattr(args, "max_train_issues_per_epoch", 0) or 0)
         train_iter = train_data
         if max_train > 0:
             train_iter = train_data[:max_train]
+        if args.joint_training and shuffle_mode == "by_repo":
+            grouped = {}
+            for item in train_iter:
+                grouped.setdefault(item[-1], []).append(item)
+            train_iter = [item for group in grouped.values() for item in group]
 
         for i, issue_data in enumerate(train_iter):
             if args.joint_training:
@@ -996,6 +1014,8 @@ def main():
                 model.train()
 
         avg_loss = total_loss / max(1, actual_train_count)
+        if actual_train_count == 0:
+            raise RuntimeError("No training updates in this epoch. Check subgraph coverage and the issue labels.")
         logger.info("Epoch %d completed: avg_train_loss=%.6f", epoch + 1, avg_loss)
 
         # End-of-epoch eval
@@ -1081,7 +1101,7 @@ def main():
             trainer.optimizer,
             trainer.scheduler,
             epoch,
-            len(train_data) - 1,
+            len(train_iter) - 1,
             best_f1,
             {},
             args.checkpoint_dir,

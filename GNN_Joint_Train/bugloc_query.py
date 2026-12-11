@@ -146,6 +146,7 @@ class QueryEmbeddingGenerator:
         use_cache_only: bool = True,
         cache_dir: str | None = None,
         target_level: str | None = None,
+        strict_cache: bool = False,
     ):
         self.model = None
         self.tokenizer = None
@@ -154,6 +155,7 @@ class QueryEmbeddingGenerator:
         self.model_path = model_path
         self.tensor_parallel_size = tensor_parallel_size
         self.use_cache_only = use_cache_only
+        self.strict_cache = strict_cache
         self.cache_dir = cache_dir
         self.target_level = target_level
         self._repo_cache_paths: Dict[str, str] = {}
@@ -288,6 +290,8 @@ class QueryEmbeddingGenerator:
                 continue
 
             if self.use_cache_only:
+                if self.strict_cache:
+                    raise KeyError(f"Missing query embedding for repository {repo_name}: {query[:120]}")
                 self._cache_miss_total += 1
                 if self._cache_miss_logged < self._cache_miss_log_first_n or (
                     self._cache_miss_total % self._cache_miss_log_every == 0

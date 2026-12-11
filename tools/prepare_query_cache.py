@@ -29,7 +29,10 @@ def prepare_repo_cache(dataset_root: Path, output_dir: Path, repo: str) -> None:
             key = f"issue_{issue_id}"
             if key not in keys:
                 raise ValueError(f"Missing query embeddings for {repo} issue {issue_id}")
-            vectors = embeddings.get_tensor(key).float().numpy()
+            tensor = embeddings.get_tensor(key).float()
+            if not tensor.isfinite().all():
+                raise ValueError(f"Non-finite query embedding for {repo} issue {issue_id}")
+            vectors = tensor.numpy()
             if vectors.ndim != 2 or vectors.shape[0] != len(queries):
                 raise ValueError(
                     f"{repo} issue {issue_id} has {len(queries)} queries "

@@ -51,7 +51,7 @@ Supply the benchmark's 86-repository list at `configs/repos/repos_86.txt`. Copy 
 
 ### Run on Modal from Kaggle or a terminal
 
-The [Modal launcher](modal_grepo.py) uses your two existing Volumes. It mounts `grepo-lib` at `/opt/grepo-lib` and runs its Python 3.11 environment. It detects the dataset at `/data/dataset`, `/data/Grepo_dataset`, or `/data` on `grepo-data`. All generated caches, issue splits, logs, and checkpoints are saved under `/data/runs` on `grepo-data`.
+The [Modal launcher](modal_grepo.py) uses your two existing Volumes. It mounts `grepo-lib` at `/opt/grepo-lib` and runs its Python 3.11 environment. It looks under `/data` on `grepo-data` for the dataset directory containing `01_graph_construction/pyggraph`. All generated caches, issue splits, logs, and checkpoints are saved under `/data/runs` on `grepo-data`.
 
 Use the same Modal environment in which you created the Volumes. With the Python 3.11 environment already installed on `grepo-lib`, check the training imports.
 

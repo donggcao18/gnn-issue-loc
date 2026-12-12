@@ -38,14 +38,42 @@ def repository_lists(scope, repos_file=""):
     return repos, eval_repos
 
 
+def find_dataset_root(dataset_root, mount_root=Path("/data")):
+    graph_dir = Path("01_graph_construction/pyggraph")
+    if dataset_root:
+        dataset = Path(dataset_root).resolve()
+        if not (dataset / graph_dir).is_dir():
+            raise ValueError(f"Dataset directory {dataset} is missing {graph_dir}. "
+                             "Pass the directory above 01_graph_construction as --dataset-root.")
+        return dataset
+
+    matches = set()
+    excluded = {"runs", "01_graph_construction", "02_pr_issue_data",
+                "03_graph_feature_construction", "04_node_content_embeddings", "05_query_embeddings"}
+    for directory, subdirs, _ in os.walk(mount_root):
+        path = Path(directory)
+        if (path / graph_dir).is_dir():
+            matches.add(path.resolve())
+        if len(path.relative_to(mount_root).parts) >= 4:
+            subdirs.clear()
+        else:
+            subdirs[:] = [name for name in subdirs if name not in excluded and not name.startswith(".")]
+
+    if len(matches) == 1:
+        return matches.pop()
+    if matches:
+        options = ", ".join(str(path) for path in sorted(matches))
+        raise ValueError(f"Multiple GREPO datasets found: {options}. Select one with --dataset-root.")
+
+    entries = sorted(path.name for path in mount_root.iterdir()) if mount_root.is_dir() else []
+    preview = ", ".join(entries[:20]) or "(empty or missing)"
+    raise ValueError(f"No {graph_dir} found within four directory levels of {mount_root}. "
+                     f"Top-level entries: {preview}. Check that the downloaded dataset was saved "
+                     "to grepo-data, or pass the dataset directory explicitly with --dataset-root.")
+
+
 def dataset_paths(dataset_root, output_root, scope):
-    candidates = [Path(dataset_root)] if dataset_root else [
-        Path("/data/dataset"), Path("/data/Grepo_dataset"), Path("/data")
-    ]
-    matches = [path for path in candidates if (path / "01_graph_construction/pyggraph").is_dir()]
-    if len(matches) != 1:
-        raise ValueError("Pass --dataset-root pointing to the directory containing 01_graph_construction.")
-    dataset = matches[0].resolve()
+    dataset = find_dataset_root(dataset_root)
     output = Path(output_root).resolve()
     return {
         "dataset": dataset,

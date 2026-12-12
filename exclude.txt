@@ -1,0 +1,15 @@
+# One repository per line. Text after # is optional.
+# The expected code embeddings were missing in the inspected ModelScope listing.
+mypy
+jax
+scipy
+transformers
+
+# Uncomment to skip additional large repositories.
+ipython
+keras
+astroid
+litellm
+yt-dlp
+pyomo
+conda

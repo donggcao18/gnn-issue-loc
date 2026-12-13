@@ -39,6 +39,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from grepo_progress import progress
+
 
 def _now_tag() -> str:
     return time.strftime("%Y%m%d_%H%M%S", time.gmtime())
@@ -1035,7 +1037,16 @@ def main() -> None:
         skipped_empty = 0
         skipped_pos0 = 0
 
-        for start in range(0, len(train_subset), int(args.batch_size_issues)):
+        epoch_label = f"GET Epoch {epoch}/{args.epochs}"
+        loss_sum = 0.0
+
+        def batch_metrics(done):
+            avg = f"{loss_sum / len(losses):.6f}" if losses else "n/a"
+            return f" | avg loss {avg} | skipped issues {skipped_empty + skipped_pos0}"
+
+        starts = range(0, len(train_subset), int(args.batch_size_issues))
+        for start in progress(starts, f"{epoch_label} Training", unit="batches",
+                              device=device, metrics=batch_metrics):
             batch = train_subset[start : start + int(args.batch_size_issues)]
             optim_dense.zero_grad(set_to_none=True)
             if optim_sparse is not None:
@@ -1180,12 +1191,13 @@ def main() -> None:
             if optim_sparse is not None:
                 optim_sparse.step()
             losses.append(float(batch_loss.detach().cpu().item()))
+            loss_sum += losses[-1]
 
         # Eval
         model.eval()
         by_repo_hits: Dict[str, Dict[int, List[float]]] = {}
         by_repo_pool_hits: Dict[str, Dict[int, List[float]]] = {}
-        for ex in eval_issues:
+        for ex in progress(eval_issues, f"{epoch_label} Validation", repo_of=lambda ex: ex.repo, device=device):
             built = build_issue_inputs(ex)
             if built is None:
                 continue

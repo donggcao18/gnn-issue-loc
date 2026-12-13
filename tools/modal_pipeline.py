@@ -131,13 +131,14 @@ def prepare_data(paths, repos, eval_repos, scope):
         _load_graph_from_path, get_test_split_boundary, load_filtered_issue_ids,
         prepare_training_data_fast, save_filtered_issue_ids,
     )
+    from grepo_progress import progress
     from prepare_query_cache import prepare_repo_cache
     from safetensors import safe_open
 
     validate_artifacts(paths, repos)
     paths["splits"].mkdir(parents=True, exist_ok=True)
     report = []
-    for repo in repos:
+    for repo in progress(repos, "Preparing dataset", unit="repos", repo_of=str):
         graph = _load_graph_from_path(paths["graph"] / f"{repo}.timed.pt")
         with safe_open(paths["content"] / repo / f"{repo}_embeddings.safetensors", framework="pt") as embeddings:
             shape = embeddings.get_slice("embeddings").get_shape()

@@ -16,6 +16,8 @@ import torch
 from safetensors import safe_open
 from torch_geometric.data import Data
 
+from grepo_progress import progress
+
 
 logger = logging.getLogger(__name__)
 
@@ -656,7 +658,7 @@ def prepare_multi_repo_training_data_stream(args, num_samples=100):
         repos_to_process = sorted(list(joint_test_repos))
         logger.info("[EvalOnly] Only loading joint_test_repos for evaluation: %s", repos_to_process)
 
-    for repo_name in repos_to_process:
+    for repo_name in progress(repos_to_process, "Loading datasets", unit="repos", repo_of=str):
         logger.info("[Joint][Stream] Processing repo: %s", repo_name)
         rewriter_data, anchor_data, embedding_matrix, graph_data, node_contents = load_single_repo_data(
             args,

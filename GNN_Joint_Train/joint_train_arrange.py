@@ -10,6 +10,7 @@ import numpy as np
 import torch
 
 from QAGNN import QueryAwareGNN
+from grepo_progress import progress
 from bugloc_data import (
     EmbeddingCache,
     GraphCache,
@@ -801,7 +802,7 @@ def main():
                 }
 
             with torch.no_grad():
-                for issue_data in test_data:
+                for issue_data in progress(test_data, "Evaluation", repo_of=lambda row: row[-1], device=device):
                     issue_idx, queries, anchor_labels, gt_labels, extra_info, repo_name = issue_data
                     code_embeddings = _get_repo_embeddings(repo_name, repo_embeddings, embedding_cache)
                     current_graph_data = _get_repo_graph_data(repo_name, repo_graphs, graph_cache)
@@ -903,7 +904,18 @@ def main():
                 grouped.setdefault(item[-1], []).append(item)
             train_iter = [item for group in grouped.values() for item in group]
 
-        for i, issue_data in enumerate(train_iter):
+        epoch_label = f"Epoch {epoch + 1}/{args.epochs}"
+
+        def training_metrics(done):
+            loss_text = f"{total_loss / actual_train_count:.6f}" if actual_train_count else "n/a"
+            return f" | avg loss {loss_text} | skipped {done - actual_train_count}"
+
+        training = progress(
+            train_iter, f"{epoch_label} Training", device=device,
+            repo_of=lambda row: row[-1] if args.joint_training else args.repo,
+            metrics=training_metrics,
+        )
+        for i, issue_data in enumerate(training):
             if args.joint_training:
                 issue_idx, queries, anchor_labels, gt_labels, extra_info, repo_name = issue_data
                 code_embeddings = _get_repo_embeddings(repo_name, repo_embeddings, embedding_cache)
@@ -950,7 +962,10 @@ def main():
                             "gt_nodes_count": [],
                         }
 
-                        for issue_data_test in test_data:
+                        for issue_data_test in progress(
+                            test_data, f"{epoch_label} Intermediate validation",
+                            repo_of=lambda row: row[-1], device=device,
+                        ):
                             issue_idx, queries, anchor_labels, gt_labels, extra_info, repo_name = issue_data_test
                             code_embeddings = _get_repo_embeddings(repo_name, repo_embeddings, embedding_cache)
                             current_graph_data = _get_repo_graph_data(repo_name, repo_graphs, graph_cache)
@@ -1034,7 +1049,9 @@ def main():
                         "combined_nodes_count": [],
                         "gt_nodes_count": [],
                     }
-                    for issue_data_test in test_data:
+                    for issue_data_test in progress(
+                        test_data, f"{epoch_label} Validation", repo_of=lambda row: row[-1], device=device,
+                    ):
                         issue_idx, queries, anchor_labels, gt_labels, extra_info, repo_name = issue_data_test
                         code_embeddings = _get_repo_embeddings(repo_name, repo_embeddings, embedding_cache)
                         current_graph_data = _get_repo_graph_data(repo_name, repo_graphs, graph_cache)

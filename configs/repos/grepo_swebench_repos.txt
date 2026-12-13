@@ -1,0 +1,7 @@
+# Start with Flask. It is the smallest overlapping repo with all five required files.
+flask
+# Uncomment more repos to include their GREPO test issues.
+# pylint
+# xarray
+# sphinx
+# astropy

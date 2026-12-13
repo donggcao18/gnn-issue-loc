@@ -1,0 +1,9 @@
+dvc
+geopandas
+streamlink
+networkx
+pydicom
+sqlfluff
+poetry
+urllib3
+shapely

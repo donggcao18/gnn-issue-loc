@@ -180,6 +180,12 @@ python GNN_Joint_Train/build_grepo_joint_cochange_dyglib_dataset.py \
 
 Run the retriever and reranker commands above in the same shell. Set `TEMP_CAND_DIR` to the candidates from this holdout retriever run.
 
+### GREPO evaluation on repositories shared with SWE-bench
+
+To evaluate a saved Modal GAT checkpoint on GREPO test issues for these held-out repositories, set `source = "grepo_swebench_repos.txt"` in [modal.ipynb](modal.ipynb) and fill in `eval_checkpoint` in the final cell. The list starts with Flask. The checkpoint can be a full `.pth` path or a directory containing completed epochs. A directory selects the latest completed epoch. Use a full file path to evaluate the best checkpoint instead.
+
+`--scope swebench-repos` supports preparation and evaluation. Its reports, caches, splits, and evaluation jobs are stored under `/data/runs/swebench-repos`. These results measure localization on labeled GREPO issues. The SWE-bench Verified task adapter is required for scores on the benchmark's own issues.
+
 ## Where to find the code
 
 | What to inspect | File or directory |

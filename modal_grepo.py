@@ -1,5 +1,6 @@
-"""Run GREPO on Modal using the grepo-data and grepo-lib Volumes."""
+"""Run GREPO on Modal. GREPO_DATA_VOLUME selects the Volume mounted at /data."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -10,7 +11,7 @@ local_root = Path(__file__).resolve().parent
 remote_root = "/root/grepo"
 library_python = "/opt/grepo-lib/venv-py311/bin/python"
 app = modal.App("grepo-training")
-data_volume = modal.Volume.from_name("grepo-data")
+data_volume = modal.Volume.from_name(os.environ.get("GREPO_DATA_VOLUME", "grepo-data-selective"))
 lib_volume = modal.Volume.from_name("grepo-lib")
 volumes = {
     "/data": data_volume,

@@ -51,7 +51,7 @@ Supply the benchmark's 86-repository list at `configs/repos/repos_86.txt`. Copy 
 
 ### Run on Modal from Kaggle or a terminal
 
-The [Modal launcher](modal_grepo.py) uses your two existing Volumes. It mounts `grepo-lib` at `/opt/grepo-lib` and runs its Python 3.11 environment. It looks under `/data` on `grepo-data` for the dataset directory containing `01_graph_construction/pyggraph`. All generated caches, issue splits, logs, and checkpoints are saved under `/data/runs` on `grepo-data`.
+The [Modal launcher](modal_grepo.py) mounts `grepo-lib` at `/opt/grepo-lib` and runs its Python 3.11 environment. It mounts `grepo-data-selective` at `/data` by default and saves caches, issue splits, logs, and checkpoints under `/data/runs`. To use another existing Volume, set `GREPO_DATA_VOLUME` before running the CLI or set `data_volume_name` in [modal.ipynb](modal.ipynb).
 
 Use the same Modal environment in which you created the Volumes. With the Python 3.11 environment already installed on `grepo-lib`, check the training imports.
 
@@ -123,7 +123,7 @@ Use an `epoch_end_*.pth` checkpoint to continue GAT training. The `--epochs` arg
 ```bash
 modal run --detach modal_grepo.py::train --stage gat --epochs 10 \
   --checkpoint /data/runs/jobs/GAT_RUN/checkpoints/MODEL/epoch_end_epoch0_issueN.pth
-modal volume ls grepo-data /runs/jobs
+modal volume ls grepo-data-selective /runs/jobs
 ```
 
 SWE-bench Verified remains the external evaluation dataset. These training commands compute GREPO validation metrics. SWE-bench evaluation requires a separate task adapter that constructs inputs at each benchmark base commit.

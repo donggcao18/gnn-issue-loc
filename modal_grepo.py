@@ -55,11 +55,12 @@ def run_pipeline(arguments):
 
 
 @app.function(image=image, volumes=volumes, timeout=86400, cpu=4, memory=32768)
-def prepare(scope: str = "pilot", dataset_root: str = "", repos_file: str = ""):
+def prepare(scope: str = "pilot", dataset_root: str = "", repos_file: str = "", reuse: bool = False):
     """Validate artifacts and prepare query caches and issue splits on CPU."""
     run_pipeline([
         "--stage", "prepare", "--scope", scope,
         "--dataset-root", dataset_root, "--repos-file", repos_file,
+        *(["--reuse"] if reuse else []),
     ])
 
 

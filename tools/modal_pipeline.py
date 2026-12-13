@@ -309,12 +309,30 @@ def run_gat(args, paths, repos, eval_repos, run_dir):
         execute(gat_command(evaluation, paths, repos, eval_repos, run_dir))
 
 
+def validate_preparation(paths, repos, eval_repos, scope, stage):
+    manifest_path = paths["output"] / f"prepared_{scope}.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Missing {manifest_path}. Run modal_grepo.py::prepare --scope {scope} first.")
+    manifest = json.loads(manifest_path.read_text())
+    if not isinstance(manifest, dict) or (
+        manifest.get("repos"), manifest.get("eval_repos"), manifest.get("dataset")
+    ) != (repos, eval_repos, str(paths["dataset"])):
+        raise ValueError("The dataset or repository selection changed. Rerun the prepare stage.")
+    active_repos = eval_repos if stage == "eval" else repos
+    validate_artifacts(paths, active_repos)
+    for repo in active_repos:
+        require_file(paths["splits"] / f"{repo}_filtered.pkl")
+        if stage != "get":
+            require_file(paths["cache"] / repo / "query_embeddings_cache.pkl")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage", choices=["check", "prepare", "pilot", "gat", "get", "rerank", "eval"], required=True)
     parser.add_argument("--scope", choices=["pilot", "holdout", "manual", "swebench-repos"], default="holdout")
     parser.add_argument("--dataset-root", default="")
     parser.add_argument("--output-root", default="/data/runs")
+    parser.add_argument("--reuse", action="store_true", help="Reuse matching prepared files if complete")
     parser.add_argument("--repos-file", default="")
     parser.add_argument("--epochs", type=int, default=0)
     parser.add_argument("--max-issues", type=int, default=0)
@@ -353,20 +371,18 @@ def main():
     paths = dataset_paths(args.dataset_root, output_root, args.scope)
     repos, eval_repos = repository_lists(args.scope, args.repos_file)
     if args.stage == "prepare":
+        if args.reuse:
+            try:
+                validate_preparation(paths, repos, eval_repos, args.scope, args.stage)
+            except (FileNotFoundError, ValueError) as exc:
+                print(f"Preparing {args.scope} on CPU. Existing preparation unavailable. {exc}", flush=True)
+            else:
+                print(f"Reusing verified {args.scope} preparation at {paths['output']}", flush=True)
+                return
         prepare_data(paths, repos, eval_repos, args.scope)
+        validate_preparation(paths, repos, eval_repos, args.scope, args.stage)
         return
-    manifest_path = paths["output"] / f"prepared_{args.scope}.json"
-    if not manifest_path.is_file():
-        raise FileNotFoundError(f"Run modal_grepo.py::prepare --scope {args.scope} before training.")
-    manifest = json.loads(manifest_path.read_text())
-    if (manifest["repos"], manifest["eval_repos"], manifest["dataset"]) != (repos, eval_repos, str(paths["dataset"])):
-        raise ValueError("The dataset or repository selection changed. Rerun the prepare stage.")
-    active_repos = eval_repos if args.stage == "eval" else repos
-    validate_artifacts(paths, active_repos)
-    for repo in active_repos:
-        require_file(paths["splits"] / f"{repo}_filtered.pkl")
-        if args.stage != "get":
-            require_file(paths["cache"] / repo / "query_embeddings_cache.pkl")
+    validate_preparation(paths, repos, eval_repos, args.scope, args.stage)
     import torch
     if not torch.cuda.is_available():
         raise RuntimeError("Run training through modal_grepo.py::train to allocate a GPU.")

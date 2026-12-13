@@ -6,6 +6,7 @@ import json
 import math
 import os
 import pickle
+import re
 import shlex
 import subprocess
 import sys
@@ -25,6 +26,24 @@ def read_repos(path):
 
 def repository_lists(scope, repos_file=""):
     config = ROOT / "configs/repos"
+    if scope == "manual":
+        train = read_repos(config / "manual_train_59.txt")
+        test = read_repos(config / "manual_eval_9.txt")
+        repos = train + test
+        allowed = set(read_repos(config / "repos_train_swe_bench_holdout.txt"))
+        if (len(train), len(test), len(set(repos))) != (59, 9, 68) or not set(repos) <= allowed:
+            raise ValueError("Manual split requires 59 training and 9 distinct held-out repositories.")
+        if repos_file and read_repos(ROOT / repos_file) != repos:
+            raise ValueError("Manual selection changed. Prepare the full training and evaluation lists.")
+        return repos, test
+    if scope == "swebench-repos":
+        train = set(read_repos(config / "repos_train_swe_bench_holdout.txt"))
+        swebench = {name.rsplit("/", 1)[-1] for name in read_repos(config / "eval_repo_swe_bench.txt")}
+        allowed = (swebench & set(read_repos(config / "repos_86.txt"))) - train
+        repos = read_repos(ROOT / repos_file if repos_file else config / "grepo_swebench_repos.txt")
+        if not repos or len(set(repos)) != len(repos) or not set(repos) <= allowed:
+            raise ValueError("Select one or more distinct GREPO repositories held out for SWE-bench.")
+        return repos, repos
     filename = "pilot_repos.txt" if scope == "pilot" else "repos_train_swe_bench_holdout.txt"
     source = ROOT / repos_file if repos_file else config / filename
     repos = read_repos(source)
@@ -109,6 +128,21 @@ def validate_artifacts(paths, repos):
             require_file(path)
 
 
+def resolve_eval_checkpoint(path):
+    checkpoint = Path(path)
+    if checkpoint.is_dir():
+        completed = []
+        for file in checkpoint.rglob("epoch_end_*.pth"):
+            match = re.fullmatch(r"epoch_end_epoch(\d+)_issue(-?\d+)\.pth", file.name)
+            if match:
+                completed.append((int(match[1]), int(match[2]), file))
+        if not completed:
+            raise FileNotFoundError(f"No completed epoch checkpoints in {checkpoint}. Pass a .pth file.")
+        checkpoint = max(completed)[2]
+    require_file(checkpoint)
+    return checkpoint
+
+
 def execute(command):
     print(shlex.join(str(arg) for arg in command), flush=True)
     logfile = os.environ.get("GREPO_LOG_FILE")
@@ -150,10 +184,18 @@ def prepare_data(paths, repos, eval_repos, scope):
         data = prepare_training_data_fast(rewriter, anchor, {}, graph)
         ids = [int(sample[0]) for sample in data]
         train_ids, test_ids, _ = load_filtered_issue_ids(repo, str(paths["splits"]))
-        if train_ids is None:
-            save_filtered_issue_ids(repo, ids, get_test_split_boundary(repo, ids), str(paths["splits"]))
+        held_out = scope == "manual" and repo in eval_repos
+        if not ids:
+            raise ValueError(f"{repo} has no eligible issues")
+        if scope == "manual" or train_ids is None:
+            # No held-out issue may generate GET training events. GAT uses all
+            # training issues, while GET retains internal validation on those repos.
+            boundary = min(ids) if held_out else get_test_split_boundary(repo, ids)
+            save_filtered_issue_ids(repo, ids, boundary, str(paths["splits"]))
             train_ids, test_ids, _ = load_filtered_issue_ids(repo, str(paths["splits"]))
-        if train_ids & test_ids or not train_ids & set(ids):
+        if held_out and (train_ids or test_ids != set(ids)):
+            raise ValueError(f"Invalid manual test split for {repo}")
+        if train_ids & test_ids or (not held_out and not train_ids & set(ids)):
             raise ValueError(f"{repo} has overlapping splits or no eligible training issues")
         if repo in eval_repos and not test_ids & set(ids):
             raise ValueError(f"{repo} has no eligible validation issues")
@@ -164,7 +206,8 @@ def prepare_data(paths, repos, eval_repos, scope):
             raise ValueError(f"{repo} query and code embedding dimensions differ")
         report.append({"repo": repo, "valid_issues": len(ids), "train": len(train_ids & set(ids)),
                        "gat_train": len(train_ids & set(ids)) if repo in eval_repos else len(ids),
-                       "validation": len(test_ids & set(ids)), "nodes": graph.num_nodes})
+                       "validation": len(test_ids & set(ids)) if repo in eval_repos else 0,
+                       "nodes": graph.num_nodes})
         del graph, anchor, rewriter, data, cache
         gc.collect()
     manifest = paths["output"] / f"prepared_{scope}.json"
@@ -174,6 +217,8 @@ def prepare_data(paths, repos, eval_repos, scope):
 
 
 def gat_command(args, paths, repos, eval_repos, run_dir):
+    if args.scope == "manual":
+        repos = eval_repos if args.stage == "eval" else [r for r in repos if r not in eval_repos]
     command = [
         sys.executable, "-u", ROOT / "GNN_Joint_Train/joint_train_arrange.py",
         "--joint_training", "--stream_joint_repos", "--repos", *repos,
@@ -190,11 +235,16 @@ def gat_command(args, paths, repos, eval_repos, run_dir):
         "--grad_accumulation_steps", str(args.effective_batch_size),
         "--loss_type", "rank", "--num_hops", "1", "--inferer_num_hops", "1",
         "--inferer_anchor_fix_positions", "--max_subgraph_size", "80000",
-        "--eval_freq", "-1", "--eval_at_end", "--save_checkpoint_freq", "0",
+        "--eval_freq", "-1",
+        "--save_checkpoint_freq", "0",
         "--epochs", str(args.epochs), "--max_train_issues_per_epoch", str(args.max_issues),
         "--checkpoint_dir", run_dir / "checkpoints", "--evaluation_cache_dir", run_dir / "evaluation",
         "--input_dim", "7" if args.candidates else "6",
     ]
+    if args.scope == "manual":
+        command.append("--joint_exclude_test_repos_from_train")
+    else:
+        command.append("--eval_at_end")
     if args.candidates:
         directory = Path(args.candidates)
         for repo in repos:
@@ -229,7 +279,9 @@ def train_get(args, paths, repos, eval_repos, run_dir):
     repos_path = run_dir / "repos.txt"
     eval_path = run_dir / "eval_repos.txt"
     repos_path.write_text("\n".join(repos) + "\n")
-    eval_path.write_text("\n".join(eval_repos) + "\n")
+    # Select GET checkpoints using only internal splits of training repositories.
+    dev = [r for r in repos if r not in eval_repos] if args.scope == "manual" else eval_repos
+    eval_path.write_text("\n".join(dev) + "\n")
     execute([
         sys.executable, ROOT / "GNN_Joint_Train/build_grepo_joint_cochange_dyglib_dataset.py",
         "--repos_file", repos_path, "--eval_repos_file", eval_path,
@@ -248,10 +300,19 @@ def train_get(args, paths, repos, eval_repos, run_dir):
     print(f"Temporal candidates: {run_dir / 'export/dumped_candidates'}", flush=True)
 
 
+def run_gat(args, paths, repos, eval_repos, run_dir):
+    execute(gat_command(args, paths, repos, eval_repos, run_dir))
+    if args.scope == "manual" and args.stage in {"gat", "rerank"}:
+        checkpoint = resolve_eval_checkpoint(run_dir / "checkpoints")
+        print(f"Training complete. Evaluating {checkpoint} on {len(eval_repos)} held-out repositories.", flush=True)
+        evaluation = argparse.Namespace(**{**vars(args), "stage": "eval", "checkpoint": str(checkpoint)})
+        execute(gat_command(evaluation, paths, repos, eval_repos, run_dir))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage", choices=["check", "prepare", "pilot", "gat", "get", "rerank", "eval"], required=True)
-    parser.add_argument("--scope", choices=["pilot", "holdout"], default="holdout")
+    parser.add_argument("--scope", choices=["pilot", "holdout", "manual", "swebench-repos"], default="holdout")
     parser.add_argument("--dataset-root", default="")
     parser.add_argument("--output-root", default="/data/runs")
     parser.add_argument("--repos-file", default="")
@@ -276,10 +337,20 @@ def main():
         parser.error("effective batch size and learning rate must be positive and finite")
     if args.stage == "get" and (args.effective_batch_size != 1 or args.learning_rate != 1e-4):
         parser.error("The effective batch size and learning rate options apply to GAT and reranker training.")
+    if args.scope == "swebench-repos" and args.stage not in {"prepare", "eval"}:
+        parser.error("The swebench-repos scope supports only prepare and eval.")
+    if args.stage == "eval":
+        if not args.checkpoint:
+            parser.error("Evaluation requires --checkpoint.")
+        args.checkpoint = str(resolve_eval_checkpoint(args.checkpoint))
+        print(f"Evaluating checkpoint: {args.checkpoint}", flush=True)
     if args.stage == "pilot":
         args.scope = "pilot"
     args.epochs = args.epochs or (1 if args.stage == "pilot" else 10)
-    paths = dataset_paths(args.dataset_root, args.output_root, args.scope)
+    output_root = args.output_root
+    if args.scope in {"manual", "swebench-repos"}:
+        output_root = Path(output_root) / args.scope
+    paths = dataset_paths(args.dataset_root, output_root, args.scope)
     repos, eval_repos = repository_lists(args.scope, args.repos_file)
     if args.stage == "prepare":
         prepare_data(paths, repos, eval_repos, args.scope)
@@ -317,7 +388,7 @@ def main():
     if args.stage == "get":
         train_get(args, paths, repos, eval_repos, run_dir)
     else:
-        execute(gat_command(args, paths, repos, eval_repos, run_dir))
+        run_gat(args, paths, repos, eval_repos, run_dir)
     print(f"Completed {args.stage}: {run_dir}", flush=True)
 
 

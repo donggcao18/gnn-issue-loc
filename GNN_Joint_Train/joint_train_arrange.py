@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import random
@@ -778,6 +779,7 @@ def main():
         if not args.resume_from:
             raise ValueError("--eval_only requires --resume_from pointing to a checkpoint")
         logger.info("Eval-only mode: evaluating checkpoint")
+        model.eval()
 
         # Eval-only for joint training: aggregate per repo
         if args.joint_training:
@@ -841,6 +843,11 @@ def main():
             )
 
             logger.info("Per-repo results (eval-only):")
+            summary = {"checkpoint": args.resume_from, "repositories": {}}
+            def scores(metrics, count):
+                return {"issues": count, **{f"Hit@{k}": float(metrics[f"gt_top_{k}_hit_rate"])
+                                           for k in (1, 5, 10, 20)}}
+
             for repo_name, repo_results in per_repo.items():
                 repo_test_data = [data for data in test_data if data[-1] == repo_name]
                 if not repo_test_data:
@@ -855,11 +862,26 @@ def main():
                     coverage_stats=repo_results["coverage_stats"],
                 )
                 logger.info("Repo '%s':", repo_name)
+                summary["repositories"][repo_name] = scores(repo_metrics, len(repo_test_data))
                 for k in [1, 5, 10, 20]:
                     logger.info("  Hit@%d: %.4f", k, repo_metrics[f"gt_top_{k}_hit_rate"])
                 logger.info("  num_test_issues: %d", len(repo_test_data))
                 if "overall_coverage" in repo_metrics:
                     logger.info("  overall_coverage: %.4f", repo_metrics["overall_coverage"])
+
+            if args.joint_exclude_test_repos_from_train and args.joint_test_repos:
+                missing = set(args.joint_test_repos) - summary["repositories"].keys()
+                if missing:
+                    raise ValueError(f"Missing test results for {sorted(missing)}")
+            summary["overall"] = scores(test_metrics, len(test_data))
+            os.makedirs(args.evaluation_cache_dir, exist_ok=True)
+            output = os.path.join(args.evaluation_cache_dir, "summary.json")
+            with open(output, "w", encoding="utf-8") as stream:
+                json.dump(summary, stream, indent=2)
+            print(f"Evaluation results saved to {output}", flush=True)
+            for name, row in [*summary["repositories"].items(), ("Overall", summary["overall"])]:
+                rates = "  ".join(f"Hit@{k} {row[f'Hit@{k}']:.2%}" for k in (1, 5, 10, 20))
+                print(f"{name:20} {row['issues']:6} issues  {rates}", flush=True)
 
         else:
             test_metrics = trainer.evaluate(

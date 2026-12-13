@@ -11,7 +11,9 @@ local_root = Path(__file__).resolve().parent
 remote_root = "/root/grepo"
 library_python = "/opt/grepo-lib/venv-py311/bin/python"
 app = modal.App("grepo-training")
-data_volume = modal.Volume.from_name(os.environ.get("GREPO_DATA_VOLUME", "grepo-data-selective"))
+data_volume_name = os.environ.get("GREPO_DATA_VOLUME", "grepo-data-selective")
+training_gpu = os.environ.get("GREPO_GPU", "L4")
+data_volume = modal.Volume.from_name(data_volume_name)
 lib_volume = modal.Volume.from_name("grepo-lib")
 volumes = {
     "/data": data_volume,
@@ -19,7 +21,11 @@ volumes = {
 }
 
 # Match the Python base image used by modal_prepare_lib.py.
-image = modal.Image.debian_slim(python_version="3.11").env({"PYTHONUNBUFFERED": "1"})
+image = modal.Image.debian_slim(python_version="3.11").env({
+    "PYTHONUNBUFFERED": "1",
+    "GREPO_DATA_VOLUME": data_volume_name,
+    "GREPO_GPU": training_gpu,
+})
 for folder, pattern in (
     ("GNN_Joint_Train", "**/*.py"),
     ("tools", "**/*.py"),
@@ -62,7 +68,7 @@ def check_dependencies():
     run_pipeline(["--stage", "check"])
 
 
-@app.function(image=image, gpu=os.environ.get("GREPO_GPU", "L4"), volumes=volumes,
+@app.function(image=image, gpu=training_gpu, volumes=volumes,
               timeout=86400, cpu=4, memory=32768)
 def train(
     stage: str = "pilot", epochs: int = 0, max_issues: int = 0,

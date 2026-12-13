@@ -808,12 +808,8 @@ class QueryAwareTrainer:
             
             self.grad_accumulation_counter += 1
             
-            if self.grad_accumulation_counter % self.grad_accumulation_steps == 0:
-                if self.args.grad_clip > 0:
-                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=self.args.grad_clip)
-                
-                self.optimizer.step()
-                self.optimizer.zero_grad()
+            if self.grad_accumulation_counter == self.grad_accumulation_steps:
+                self.flush_accumulated_gradients()
             
             return loss.item() * self.grad_accumulation_steps  
             
@@ -828,6 +824,22 @@ class QueryAwareTrainer:
         sub_edge_index, _ = subgraph(subset_tensor, edge_index, relabel_nodes=True, num_nodes=None)
         return sub_edge_index.to(self.device)
     
+    def flush_accumulated_gradients(self):
+        """Step once using the mean gradient of the issues accumulated so far."""
+        count = self.grad_accumulation_counter
+        if not count:
+            return
+        if count < self.grad_accumulation_steps:
+            correction = self.grad_accumulation_steps / count
+            for parameter in self.model.parameters():
+                if parameter.grad is not None:
+                    parameter.grad.mul_(correction)
+        if self.args.grad_clip > 0:
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=self.args.grad_clip)
+        self.optimizer.step()
+        self.optimizer.zero_grad()
+        self.grad_accumulation_counter = 0
+
     def evaluate(self, test_data, code_embeddings, edge_index, graph_data, max_subgraph_size=60000, 
                  data_type="test", epoch=0, issue_idx=0):
         self.model.eval()

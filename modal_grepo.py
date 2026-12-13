@@ -1,4 +1,4 @@
-"""Run GREPO on Modal. GREPO_DATA_VOLUME selects the Volume mounted at /data."""
+"""Run GREPO on Modal. Set GREPO_DATA_VOLUME for /data and GREPO_GPU for training."""
 
 import os
 import subprocess
@@ -62,11 +62,13 @@ def check_dependencies():
     run_pipeline(["--stage", "check"])
 
 
-@app.function(image=image, gpu="L4", volumes=volumes, timeout=86400, cpu=4, memory=32768)
+@app.function(image=image, gpu=os.environ.get("GREPO_GPU", "L4"), volumes=volumes,
+              timeout=86400, cpu=4, memory=32768)
 def train(
     stage: str = "pilot", epochs: int = 0, max_issues: int = 0,
     dataset_root: str = "", repos_file: str = "", scope: str = "holdout",
     run_name: str = "", checkpoint: str = "", candidates: str = "",
+    effective_batch_size: int = 1, learning_rate: float = 1e-4,
 ):
     """Run pilot, gat, get, rerank, or eval, saving outputs under /data/runs."""
     if stage not in {"pilot", "gat", "get", "rerank", "eval"}:
@@ -76,6 +78,7 @@ def train(
         "--scope", "pilot" if stage == "pilot" else scope,
         "--dataset-root", dataset_root, "--repos-file", repos_file,
         "--run-name", run_name, "--checkpoint", checkpoint, "--candidates", candidates,
+        "--effective-batch-size", str(effective_batch_size), "--learning-rate", str(learning_rate),
     ])
 
 

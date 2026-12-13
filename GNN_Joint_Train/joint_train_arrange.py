@@ -878,6 +878,11 @@ def main():
             logger.info("  Hit@%d: %.4f", k, test_metrics[f"gt_top_{k}_hit_rate"])
         return
 
+    if args.grad_accumulation_steps < 1:
+        raise ValueError("--grad_accumulation_steps must be positive")
+    logger.info("Effective batch size: %d issues per optimizer step; optimizer LR: %g",
+                args.grad_accumulation_steps, trainer.optimizer.param_groups[0]["lr"])
+
     # Train
     logger.info("Start training: epochs=%d", int(args.epochs))
     logger.info("Eval frequency: %d issues", int(args.eval_freq))
@@ -1031,6 +1036,7 @@ def main():
         avg_loss = total_loss / max(1, actual_train_count)
         if actual_train_count == 0:
             raise RuntimeError("No training updates in this epoch. Check subgraph coverage and the issue labels.")
+        trainer.flush_accumulated_gradients()
         logger.info("Epoch %d completed: avg_train_loss=%.6f", epoch + 1, avg_loss)
 
         # End-of-epoch eval

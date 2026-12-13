@@ -3,6 +3,7 @@
 import argparse
 import gc
 import json
+import math
 import os
 import pickle
 import shlex
@@ -184,7 +185,9 @@ def gat_command(args, paths, repos, eval_repos, run_dir):
         "--gnn_type", "gat", "--hidden_dim", "128", "--num_layers", "4", "--num_heads", "4",
         "--norm_type", "none", "--dropout", "0.2", "--input_dropout", "0.05", "--edge_dropout", "0.15",
         "--use_residual", "--residual_type", "concat", "--attention_dropout", "0.2",
-        "--mlp_layers", "3", "--mlp_dropout", "0.1", "--learning_rate", "1e-4", "--weight_decay", "0",
+        "--mlp_layers", "3", "--mlp_dropout", "0.1", "--optimizer", "adamw", "--weight_decay", "0",
+        "--learning_rate", str(args.learning_rate),
+        "--grad_accumulation_steps", str(args.effective_batch_size),
         "--loss_type", "rank", "--num_hops", "1", "--inferer_num_hops", "1",
         "--inferer_anchor_fix_positions", "--max_subgraph_size", "80000",
         "--eval_freq", "-1", "--eval_at_end", "--save_checkpoint_freq", "0",
@@ -254,6 +257,10 @@ def main():
     parser.add_argument("--repos-file", default="")
     parser.add_argument("--epochs", type=int, default=0)
     parser.add_argument("--max-issues", type=int, default=0)
+    parser.add_argument("--effective-batch-size", type=int, default=1,
+                        help="Successful issues per optimizer update for GAT and reranker training")
+    parser.add_argument("--learning-rate", type=float, default=1e-4,
+                        help="Initial GAT or reranker learning rate for a fresh run")
     parser.add_argument("--run-name", default="")
     parser.add_argument("--checkpoint", default="")
     parser.add_argument("--candidates", default="")
@@ -265,6 +272,10 @@ def main():
         return
     if args.epochs < 0 or args.max_issues < 0:
         parser.error("epochs and max-issues must be nonnegative")
+    if args.effective_batch_size < 1 or not math.isfinite(args.learning_rate) or args.learning_rate <= 0:
+        parser.error("effective batch size and learning rate must be positive and finite")
+    if args.stage == "get" and (args.effective_batch_size != 1 or args.learning_rate != 1e-4):
+        parser.error("The effective batch size and learning rate options apply to GAT and reranker training.")
     if args.stage == "pilot":
         args.scope = "pilot"
     args.epochs = args.epochs or (1 if args.stage == "pilot" else 10)
@@ -279,9 +290,17 @@ def main():
     manifest = json.loads(manifest_path.read_text())
     if (manifest["repos"], manifest["eval_repos"], manifest["dataset"]) != (repos, eval_repos, str(paths["dataset"])):
         raise ValueError("The dataset or repository selection changed. Rerun the prepare stage.")
+    active_repos = eval_repos if args.stage == "eval" else repos
+    validate_artifacts(paths, active_repos)
+    for repo in active_repos:
+        require_file(paths["splits"] / f"{repo}_filtered.pkl")
+        if args.stage != "get":
+            require_file(paths["cache"] / repo / "query_embeddings_cache.pkl")
     import torch
     if not torch.cuda.is_available():
         raise RuntimeError("Run training through modal_grepo.py::train to allocate a GPU.")
+    gpu = torch.cuda.get_device_properties(0)
+    print(f"GPU: {gpu.name} ({gpu.total_memory / 2**30:.1f} GiB VRAM)", flush=True)
     if args.stage == "rerank" and not args.candidates:
         parser.error("rerank requires --candidates pointing to the GETv2 export directory")
     token = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
@@ -290,7 +309,9 @@ def main():
         parser.error("run-name must be a directory name")
     run_dir = paths["output"] / "jobs" / name
     run_dir.mkdir(parents=True, exist_ok=False)
-    (run_dir / "run.json").write_text(json.dumps(vars(args), indent=2))
+    (run_dir / "run.json").write_text(json.dumps(
+        {**vars(args), "gpu_name": gpu.name, "gpu_memory_bytes": gpu.total_memory}, indent=2,
+    ))
     os.environ["GREPO_LOG_FILE"] = str(run_dir / "training.log")
     print(f"Run output: {run_dir}", flush=True)
     if args.stage == "get":

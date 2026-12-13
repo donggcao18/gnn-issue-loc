@@ -99,6 +99,10 @@ modal run --detach modal_grepo.py::train --stage gat --epochs 1 --max-issues 500
 modal run --detach modal_grepo.py::train --stage gat --epochs 10
 ```
 
+To request an H100, set `GREPO_GPU=H100` for the launch or set `training_gpu = "H100"` in the notebook. Keep the dataset root, scope, repository list, and Volume the same as for preparation. The GPU name and VRAM are recorded in `run.json`.
+
+GAT and reranker runs accept `--effective-batch-size` and `--learning-rate`. The paper settings use one issue per optimizer update and an initial learning rate of `1e-4`. A larger effective batch accumulates gradients across issues, with one issue on the GPU at a time. Resuming from a checkpoint restores its optimizer state and learning rate.
+
 The holdout includes 79 GREPO repositories and uses five GREPO repositories for validation. Preparation reports missing artifacts instead of removing repositories from the experiment. For a smaller experiment, create a repository list under `configs/repos/` and pass its relative path with `--repos-file` to preparation and training. Include at least one of the five validation repositories.
 
 Each job prints its output directory under `/data/runs/jobs/`. That directory contains `run.json`, `training.log`, checkpoint files, and evaluation results. The CPU preparation report is `/data/runs/prepared_pilot.json` or `prepared_holdout.json`.

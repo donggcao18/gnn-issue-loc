@@ -24,6 +24,16 @@ The repository also includes experiment scripts for testing on repositories held
 
 ## Run the project
 
+### Dense retrieval on Modal
+
+Open [dense_retrieval.ipynb](dense_retrieval.ipynb) in Kaggle and run all cells. This standalone notebook checks existing inputs on CPU and skips dataset download, preprocessing and training. It requires the original Arrow node tables under `01_graph_construction/savedata/repos/<repo>/` in addition to the timed graphs, query rewrites and labels. The two jobs run sequentially using the read-only Python environment on `grepo-lib`. CodeRankEmbed adds Sentence Transformers, einops and Pillow in its own image and loads the model publisher's custom code. Model weights are cached in `/data/runs/dense/huggingface`.
+
+For a short first run, set `repositories = ["geopandas"]` and `max_issues = 2`. Each issue still searches its entire historical snapshot. Use `[]` and `0` for the complete [manual test set](configs/repos/manual_eval_9.txt).
+
+Each encoder processes the issue rewrites and the node path, name and attributes with a 512-token limit. Each function or class receives its highest cosine similarity across the issue's rewrites. The graph determines which nodes existed at that commit. The GAT data loader determines issue eligibility and ground truth. No training checkpoint or preparation report is required.
+
+Each job prints its output directory under `/data/runs/dense/<model>/`. The per-repository JSONL files contain the top 20 matches for each issue. The file `summary.json` reports Hit@1, Hit@5, Hit@10 and Hit@20 per repository and averaged across issues.
+
 ### 1. Set up the environment and data
 
 Run the commands from the repository root in a Linux Bash environment. The Conda environment pins Linux packages.

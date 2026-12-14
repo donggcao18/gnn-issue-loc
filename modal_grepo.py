@@ -26,6 +26,12 @@ image = modal.Image.debian_slim(python_version="3.11").env({
     "GREPO_DATA_VOLUME": data_volume_name,
     "GREPO_GPU": training_gpu,
 })
+# Only CodeRankEmbed needs these additional packages. Keep them separate from
+# the read-only training venv and avoid installing another copy of PyTorch.
+coderank_image = image.run_commands(
+    "python -m pip install --no-deps --target=/opt/grepo-dense "
+    "sentence-transformers==4.1.0 einops==0.8.1 pillow==11.3.0"
+)
 for folder, pattern in (
     ("GNN_Joint_Train", "**/*.py"),
     ("tools", "**/*.py"),
@@ -37,6 +43,11 @@ for folder, pattern in (
         local_root / folder, f"{remote_root}/{folder}",
         ignore=~modal.FilePatternMatcher(pattern),
     )
+    if folder in ("GNN_Joint_Train", "tools", "configs/repos"):
+        coderank_image = coderank_image.add_local_dir(
+            local_root / folder, f"{remote_root}/{folder}",
+            ignore=~modal.FilePatternMatcher(pattern),
+        )
 image = image.add_local_file(local_root / "configs/paths.modal.env", f"{remote_root}/configs/paths.env")
 
 
@@ -67,6 +78,40 @@ def prepare(scope: str = "pilot", dataset_root: str = "", repos_file: str = "", 
 @app.function(image=image, volumes=volumes, timeout=86400, cpu=4, memory=32768)
 def check_dependencies():
     run_pipeline(["--stage", "check"])
+
+
+def run_dense(model, dataset_root, repos, batch_size, max_issues):
+    from uuid import uuid4
+
+    if not Path(library_python).is_file():
+        raise FileNotFoundError("Prepare grepo-lib with modal_prepare_lib.py::prepare first.")
+    data_volume.reload()
+    output = f"/data/runs/dense/{model}/{uuid4().hex[:12]}"
+    command = [library_python, "-u", f"{remote_root}/tools/dense_retrieval.py",
+               "--model", model, "--dataset-root", dataset_root, "--output", output,
+               "--batch-size", str(batch_size), "--max-issues", str(max_issues)]
+    if repos:
+        command.extend(["--repos", *repos.split(",")])
+    env = {**os.environ, "HF_HOME": "/data/runs/dense/huggingface"}
+    if model == "coderankembed":
+        env["PYTHONPATH"] = "/opt/grepo-dense"
+    try:
+        subprocess.run(command, cwd=remote_root, check=True, env=env)
+    finally:
+        data_volume.commit()
+    print(f"Saved results to {output}/summary.json")
+
+
+@app.function(image=image, gpu=training_gpu, volumes=volumes, timeout=86400, cpu=4, memory=32768)
+def unixcoder(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
+              batch_size: int = 16, max_issues: int = 0):
+    run_dense("unixcoder", dataset_root, repos, batch_size, max_issues)
+
+
+@app.function(image=coderank_image, gpu=training_gpu, volumes=volumes, timeout=86400, cpu=4, memory=32768)
+def coderankembed(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
+                  batch_size: int = 16, max_issues: int = 0):
+    run_dense("coderankembed", dataset_root, repos, batch_size, max_issues)
 
 
 @app.function(image=image, gpu=training_gpu, volumes=volumes,

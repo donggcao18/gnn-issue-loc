@@ -75,6 +75,46 @@ def node_text(row):
     return "\n".join(str(row.get(field) or "") for field in ("path", "name", "attr")).strip()
 
 
+def encode_queries(issues, encode):
+    """Flatten rewrites for encoding and remember which issue owns each vector."""
+    queries = [row[1] for row in issues]
+    if any(not isinstance(q, list) or not q or not all(isinstance(t, str) for t in q) for q in queries):
+        raise ValueError("Expected a nonempty list of rewrites per issue")
+    vectors = encode([text for group in queries for text in group], query=True)
+    counts = torch.tensor([len(group) for group in queries], device=vectors.device)
+    owners = torch.arange(len(issues), device=vectors.device).repeat_interleave(counts)
+    return vectors, owners
+
+
+def candidate_ids(graph, times):
+    """Encode each function or class once if it exists at any requested snapshot."""
+    start, end = graph.starttimestamp.flatten(), graph.endtimestamp.flatten()
+    types = graph.type.flatten()
+    # The first issue on or after a node's creation must precede its removal.
+    ordered = times.sort().values
+    pos = torch.searchsorted(ordered, start.contiguous())
+    live = (pos < len(ordered)) & (ordered[pos.clamp_max(len(ordered) - 1)] < end)
+    return torch.where(live & ((types == 3) | (types == 4)))[0]
+
+
+def score_chunk(graph, times, idx, vectors, owners, code):
+    """Maximum cosine over rewrites, restricted to each issue's own snapshot."""
+    scores = vectors.new_full((len(times), len(idx)), -torch.inf)
+    scores.scatter_reduce_(0, owners[:, None].expand(-1, len(idx)), vectors @ code.T, "amax")
+    start = graph.starttimestamp.flatten()[idx].to(times.device)
+    end = graph.endtimestamp.flatten()[idx].to(times.device)
+    valid = (start <= times[:, None]) & (times[:, None] < end)
+    return scores.masked_fill_(~valid, -torch.inf)
+
+
+def merge_top_k(best, ids, scores, idx):
+    """Merge current and previous matches, breaking ties by ascending node ID."""
+    scores = torch.cat((best, scores), dim=1)
+    merged = torch.cat((ids, idx.to(ids.device).expand(len(ids), -1)), dim=1)
+    order = scores.argsort(dim=1, descending=True, stable=True)[:, :max(KS)]
+    return scores.gather(1, order), merged.gather(1, order)
+
+
 @torch.inference_mode()
 def rank(issues, graph, nodes, encode, chunk_size=1024):
     """Keep only top 20 per issue while streaming code chunks through the encoder."""
@@ -83,20 +123,9 @@ def rank(issues, graph, nodes, encode, chunk_size=1024):
     times = torch.tensor([int(row[-1]["issue_time"]) for row in issues], dtype=torch.long)
     if (times < 0).any():
         raise ValueError("Missing issue snapshot")
-    queries = [row[1] for row in issues]
-    if any(not isinstance(q, list) or not q or not all(isinstance(t, str) for t in q) for q in queries):
-        raise ValueError("Expected a nonempty list of rewrites per issue")
-    vectors = encode([t for q in queries for t in q], query=True)
+    candidates = candidate_ids(graph, times)
+    vectors, owners = encode_queries(issues, encode)
     device = vectors.device
-    owners = torch.arange(len(issues), device=device).repeat_interleave(
-        torch.tensor([len(q) for q in queries], device=device))
-    start, end = graph.starttimestamp.flatten(), graph.endtimestamp.flatten()
-    types = graph.type.flatten()
-    # Use the same half-open commit intervals as GREPO's anchor generation.
-    ordered = times.sort().values
-    pos = torch.searchsorted(ordered, start.contiguous())
-    live = (pos < len(ordered)) & (ordered[pos.clamp_max(len(ordered)-1)] < end)
-    candidates = torch.where(live & ((types == 3) | (types == 4)))[0]
     times = times.to(device)
     best = torch.empty((len(issues), 0), device=device)
     ids = best.long()
@@ -110,16 +139,8 @@ def rank(issues, graph, nodes, encode, chunk_size=1024):
         if not all(texts):
             raise ValueError("Empty code document in node table")
         code = encode(texts)
-        # Maximum cosine over rewrites. Labels never participate in scoring.
-        scores = vectors.new_full((len(issues), len(idx)), -torch.inf)
-        scores.scatter_reduce_(0, owners[:, None].expand(-1, len(idx)), vectors @ code.T, "amax")
-        valid = (start[idx].to(device) <= times[:, None]) & (times[:, None] < end[idx].to(device))
-        scores.masked_fill_(~valid, -torch.inf)
-        scores = torch.cat((best, scores), 1)
-        merged = torch.cat((ids, idx.to(device).expand(len(issues), -1)), 1)
-        # Stable ordering breaks equal scores by ascending global node ID.
-        order = scores.argsort(dim=1, descending=True, stable=True)[:, :max(KS)]
-        best, ids = scores.gather(1, order), merged.gather(1, order)
+        scores = score_chunk(graph, times, idx, vectors, owners, code)
+        best, ids = merge_top_k(best, ids, scores, idx)
         done = offset + len(idx)
         if offset % (chunk_size * 25) == 0 or done == len(candidates):
             memory = ""
@@ -132,16 +153,27 @@ def rank(issues, graph, nodes, encode, chunk_size=1024):
             for row, values in zip(ids.tolist(), best.tolist())]
 
 
-def evaluate_repo(root, repo, encoder, limit, output):
+def load_inputs(root, repo):
+    """Open the prepared GREPO files directly, using the same checks on CPU and GPU."""
     from datasets import load_from_disk
-    from bugloc_data import prepare_training_data_fast
+
     base = root / "01_graph_construction"
     graph = torch.load(base / "pyggraph" / f"{repo}.timed.pt", map_location="cpu",
                        mmap=True, weights_only=False)
-    nodes = load_from_disk(str(base / "savedata/repos" / repo)).select_columns(["path", "name", "attr"])
+    node_dir = base / "savedata/repos" / repo
+    nodes = load_from_disk(str(node_dir)).select_columns(["path", "name", "attr"])
+    if not len(nodes) or len(nodes) < graph.num_nodes:
+        raise ValueError(f"{node_dir} has {len(nodes)} rows for {graph.num_nodes} graph nodes")
     folder = root / "03_graph_feature_construction/rewriter" / repo
     rewrites = json.loads((folder / "rewriter_output_post.json").read_text(encoding="utf8"))
     anchors = json.loads((folder / "anchor_node.json").read_text(encoding="utf8"))
+    return graph, nodes, rewrites, anchors
+
+
+def evaluate_repo(root, repo, encoder, limit, output):
+    from bugloc_data import prepare_training_data_fast
+
+    graph, nodes, rewrites, anchors = load_inputs(root, repo)
     issues = sorted(prepare_training_data_fast(rewrites, anchors, {}, graph), key=lambda x: x[0])
     if not issues:
         raise ValueError(f"No eligible test issues in {repo}")

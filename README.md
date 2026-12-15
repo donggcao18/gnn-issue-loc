@@ -26,7 +26,16 @@ The repository also includes experiment scripts for testing on repositories held
 
 ### Dense retrieval on Modal
 
-Open [dense_retrieval.ipynb](dense_retrieval.ipynb) in Kaggle and run all cells. This standalone notebook checks the existing timed graphs, query rewrites and labels on CPU. It downloads missing or invalid raw node tables from ModelScope (up to 3.83 GB for all nine repositories) and skips graph construction and training. It computes query and code embeddings in memory and discards them after scoring. The two jobs run sequentially using the read-only Python environment on `grepo-lib`. CodeRankEmbed adds Sentence Transformers, einops and Pillow in its own image and loads the model publisher's custom code. Model weights are cached in `/data/runs/dense/huggingface`.
+Open [dense_retrieval.ipynb](dense_retrieval.ipynb) in the project directory. On Kaggle the notebook clones the `exp` branch if the project is absent. To run local edits on Kaggle before pushing, run `python tools/export_dense_notebook.py` and upload `runs/dense_retrieval_kaggle.ipynb`. Regenerate that copy after changing the source.
+
+The notebook has six steps. Set the experiment options, confirm the test repositories, check the inputs on CPU, run the encoders, compare Hit@K and inspect example matches. The last two steps read local JSON summaries and can be repeated without GPU inference.
+
+| Where to look | What it controls |
+|---|---|
+| [Manual test list](configs/repos/manual_eval_9.txt) | Default evaluation repositories |
+| [Input checks](tools/dense_inputs.py) | Open the existing graph, raw node table, rewrites and labels on CPU. Missing or unreadable inputs stop the run before GPU inference. |
+| [Modal launcher](modal_grepo.py) | Run the CPU check and GPU jobs using the read-only environment on `grepo-lib`. CodeRankEmbed loads the publisher's custom code. |
+| [Retrieval and metrics](tools/dense_retrieval.py) | Encode queries and code, score candidates in memory and save predictions. Model weights are cached in `/data/runs/dense/huggingface`. |
 
 For a short first run, set `repositories = ["geopandas"]` and `max_issues = 2`. Each issue still searches its entire historical snapshot. Use `[]` and `0` for the complete [manual test set](configs/repos/manual_eval_9.txt).
 
@@ -61,7 +70,18 @@ Supply the benchmark's 86-repository list at `configs/repos/repos_86.txt`. Copy 
 
 ### Run on Modal from Kaggle or a terminal
 
-The [Modal launcher](modal_grepo.py) mounts `grepo-lib` at `/opt/grepo-lib` and runs its Python 3.11 environment. It mounts `grepo-data-selective` at `/data` by default and saves caches, issue splits, logs, and checkpoints under `/data/runs`. To use another existing Volume, set `GREPO_DATA_VOLUME` before running the CLI or set `data_volume_name` in [modal.ipynb](modal.ipynb).
+Open [modal.ipynb](modal.ipynb) from the project root or use the Kaggle checkout of the `exp` branch. On Kaggle, attach the `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` secrets. The default manual run trains on 59 repositories for 10 epochs and evaluates the final checkpoint on nine held-out repositories. **Run All launches a paid GPU job by default.**
+
+Use the configuration cell to choose the volume, GPU and run settings. Set `reuse_prepared_data = True` to skip transfer and check existing preparation on CPU. With no size cap this also skips the ModelScope listing. Set `verify_only = True` to check stored files and stop there, or `start_training = False` with an empty checkpoint to stop after preparation. To evaluate a saved model, set `eval_checkpoint` to its Modal path.
+
+| File | Responsibility |
+|---|---|
+| [tools/modal_workflow.py](tools/modal_workflow.py) | Select repositories, preview files and launch jobs from the notebook. |
+| [modal_transfer.py](modal_transfer.py) | Transfer files in parallel, resume partial downloads and verify checksums. |
+| [modal_grepo.py](modal_grepo.py) | Mount `grepo-lib` read-only at `/opt/grepo-lib` and the data volume at `/data`. Run the selected job with Python 3.11. |
+| [tools/modal_pipeline.py](tools/modal_pipeline.py) | Prepare the dataset and invoke the training and evaluation scripts. |
+
+Manual jobs write to `/data/runs/manual/jobs`. To change the default `grepo-data-selective` volume, set `GREPO_DATA_VOLUME` in the CLI environment or edit `volume` in the notebook.
 
 Use the same Modal environment in which you created the Volumes. With the Python 3.11 environment already installed on `grepo-lib`, check the training imports.
 
@@ -78,29 +98,6 @@ modal run --detach modal_grepo.py::train --stage pilot
 
 The preparation step checks for missing files and Git LFS pointers, checks embedding dimensions, converts the query cache, and creates splits for eligible issues when split files are absent. Existing split files are reused. If your dataset is elsewhere within the Volume, pass `--dataset-root /data/your-folder` to both commands.
 
-In a Kaggle notebook, use the Modal client with your authentication environment variables already set. Set `project` to your checked-out copy of this repository and run the commands in separate cells.
-
-```python
-import subprocess
-import sys
-
-project = "/kaggle/working/gnn-issue-loc"
-
-subprocess.run(
-    [sys.executable, "-m", "modal", "run",
-     f"{project}/modal_grepo.py::prepare", "--scope", "pilot"],
-    check=True,
-)
-```
-
-```python
-subprocess.run(
-    [sys.executable, "-m", "modal", "run", "--detach",
-     f"{project}/modal_grepo.py::train", "--stage", "pilot"],
-    check=True,
-)
-```
-
 After the pilot, prepare the SWE-bench repository holdout and measure a capped GAT run before launching the full training run.
 
 ```bash
@@ -109,7 +106,7 @@ modal run --detach modal_grepo.py::train --stage gat --epochs 1 --max-issues 500
 modal run --detach modal_grepo.py::train --stage gat --epochs 10
 ```
 
-To request an H100, set `GREPO_GPU=H100` for the launch or set `training_gpu = "H100"` in the notebook. Keep the dataset root, scope, repository list, and Volume the same as for preparation. The GPU name and VRAM are recorded in `run.json`.
+To request an H100, set `GREPO_GPU=H100` for the launch or set `gpu="H100"` in the notebook. Keep the dataset root, scope, repository list, and Volume the same as for preparation. The GPU name and VRAM are recorded in `run.json`.
 
 GAT and reranker runs accept `--effective-batch-size` and `--learning-rate`. The paper settings use one issue per optimizer update and an initial learning rate of `1e-4`. A larger effective batch accumulates gradients across issues, with one issue on the GPU at a time. Resuming from a checkpoint restores its optimizer state and learning rate.
 
@@ -192,7 +189,7 @@ Run the retriever and reranker commands above in the same shell. Set `TEMP_CAND_
 
 ### GREPO evaluation on repositories shared with SWE-bench
 
-To evaluate a saved Modal GAT checkpoint on GREPO test issues for these held-out repositories, set `source = "grepo_swebench_repos.txt"` in [modal.ipynb](modal.ipynb) and fill in `eval_checkpoint` in the final cell. The list starts with Flask. The checkpoint can be a full `.pth` path or a directory containing completed epochs. A directory selects the latest completed epoch. Use a full file path to evaluate the best checkpoint instead.
+To evaluate a saved Modal GAT checkpoint on GREPO test issues for these held-out repositories, set `source = "grepo_swebench_repos.txt"` in [modal.ipynb](modal.ipynb) and fill in `eval_checkpoint` in the configuration cell. The list starts with Flask. The checkpoint can be a full `.pth` path or a directory containing completed epochs. A directory selects the latest completed epoch. Use a full file path to evaluate the best checkpoint instead.
 
 `--scope swebench-repos` supports preparation and evaluation. Its reports, caches, splits, and evaluation jobs are stored under `/data/runs/swebench-repos`. These results measure localization on labeled GREPO issues. The SWE-bench Verified task adapter is required for scores on the benchmark's own issues.
 

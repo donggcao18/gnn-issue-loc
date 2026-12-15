@@ -1,0 +1,175 @@
+\chapter{GREPO Data and Repository Split}
+\label{ch:data}
+\section{From an issue to a labeled example}
+
+The full GREPO benchmark contains 47,294 tasks across 86 Python
+repositories \cite{grepo}. A task links an issue to a code snapshot and a
+patch. GREPO uses issue references in pull requests and commit messages
+to associate reports with fixes. It maps edits back to source definitions
+so that a ranking can be evaluated using node identifiers. Our experiments
+reuse the prepared records.
+
+For an issue \(q\) in repository \(r\), let \(t_q\) denote its snapshot
+index. We identify an example by \((r,q)\) because numeric issue IDs may
+repeat across repositories. These identifiers refer to dataset records.
+A public issue number cannot be inferred from a record ID alone.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\node[focus,text width=3.7cm] (a) at (0,0) {Issue text and\\query rewrites};
+\node[focus,text width=3.7cm] (b) at (5.1,0) {Pre-fix code\\at index \(t_q\)};
+\node[box,text width=3.7cm] (c) at (10.2,0) {Linked patch\\and edit locations};
+\node[focus,text width=4.2cm] (d) at (2.55,-2.1) {Ranked predictions \(P_{q,K}\)};
+\node[box,text width=3.7cm] (e) at (10.2,-2.1) {Label set \(G_q\)};
+\draw[flow] (a.south) -- (d.north west);
+\draw[flow] (b.south) -- (d.north east);
+\draw[flow] (c) -- (e);
+\draw[flow,dashed] (e) -- node[tag,above]{evaluate} (d);
+\end{tikzpicture}
+\caption{Information available for prediction and the separate path from a patch to evaluation labels.}
+\end{figure}
+
+A changed node is observable evidence of the accepted repair. The same
+patch can also update a test, refactor a helper or adapt several callers.
+Consequently a method can identify the root of a problem yet obtain
+partial credit. Conversely, a highly ranked changed test may count as a
+hit even if it does little to explain the failure.
+
+\section{Historical graphs and shared inputs}
+
+A repository evolves as definitions are added, changed and removed. The
+released graph stores node versions and their lifetimes. A node \(v\) is
+active for an issue when
+\begin{equation}
+  t_{\mathrm{start}}(v) \leq t_q < t_{\mathrm{end}}(v).
+  \label{eq:life}
+\end{equation}
+The upper endpoint is exclusive. When a replacement starts at the same
+index at which an older version expires, this rule prevents both versions
+from qualifying. The total number of records in the stored graph can
+therefore greatly exceed the number of choices at any one snapshot.
+
+Directories and files express organization. Classes and functions supply
+the intended prediction targets. Containment edges connect a definition to
+its enclosing structure, calls connect related operations and inheritance
+links class definitions. Reverse edges allow information to travel in the
+opposite direction. Multiple versions, typed edges and node text serve
+different roles in the experiment.
+
+\begin{table}[H]
+\caption{Inputs shared by the two pipelines and inputs specific to each.}
+\small
+\begin{tabularx}{\linewidth}{@{}L{3.35cm}YY@{}}
+\toprule
+Artifact & Dense retrieval & Graph reranking \\
+\midrule
+Query rewrites & Text to encode & Keys for cached query vectors \\
+Historical graph & Node types and lifetimes & Edges, relations and node identifiers \\
+Node text table & Path, name and attributes & Represented through released vectors \\
+Anchors & Part of issue eligibility & Origins of neighborhood expansion \\
+Qwen3 vectors & Unused by UniXcoder & Five similarity features per candidate \\
+Patch labels & Evaluation & Supervision on training data and scoring on test data \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The two pipelines share the issue loader. It requires a usable rewrite
+record, at least one valid anchor and at least one valid target under the
+selected label mode. Invalid node IDs are removed. The dense model thus
+inherits a selection effect from the graph pipeline even though anchors
+do not constrain which active definitions it can rank.
+
+\section{Repository selection and issue eligibility}
+
+We started from a pool of 79 repositories obtained after excluding seven
+projects for the SWE-bench holdout. Four of the remaining projects lacked
+the expected code embedding files in the inspected inventory. The manual
+exclusion list removed a further seven large projects. This procedure
+preserves a practical subset for training while changing the population
+of repositories represented in the experiment.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\node[box,text width=2.4cm] (a) at (0,0) {GREPO\\\textbf{86} projects};
+\node[box,text width=2.4cm] (b) at (4,0) {Eligible pool\\\textbf{79} projects};
+\node[box,text width=2.4cm] (c) at (8,0) {Selected\\\textbf{68} projects};
+\node[focus,text width=3cm] (d) at (12,1) {\textbf{59} training\\15,570 issues};
+\node[focus,text width=3cm] (e) at (12,-1) {\textbf{9} test\\6,228 issues};
+\draw[flow] (a) -- node[tag,above]{\(-7\)} (b);
+\draw[flow] (b) -- node[tag,above]{\(-11\)} (c);
+\draw[flow] (c.east) -- (d.west);
+\draw[flow] (c.east) -- (e.west);
+\end{tikzpicture}
+\caption{Repository selection. The two final lists contain 68 distinct names with an empty intersection.}
+\label{fig:split}
+\end{figure}
+
+The preparation manifest contains 21,798 eligible records. All 15,570
+eligible training issues enter the GAT training iterator in each epoch.
+Section~\ref{sec:traininglog} distinguishes this count from the number
+that contribute a loss. The nine held-out repositories supply 6,228
+eligible test issues. Every saved test split has an empty training list.
+
+The preparation program also stores a chronological boundary for optional
+temporal retrieval experiments. Counting its training partition would give
+12,438 issues. The manual GAT workflow uses the separate full training
+count. Applying a further 80/20 split to the test records would change
+the evaluation question and discard most of the held-out examples.
+
+\section{Repository size and patch complexity}
+
+Table~\ref{tab:data} joins the preparation manifest with the patch labels
+for the saved test IDs. The nine histories contain 2,021,334 node records.
+SQLFluff supplies about 23\% of all test issues, whereas Shapely supplies
+under 4\%. A pooled issue mean consequently gives SQLFluff roughly six
+times the influence of Shapely. Chapter~\ref{ch:results} also reports an
+equally weighted repository mean.
+
+\begin{table}[H]
+\caption{Held-out data. The median and last column refer to the number of distinct labeled nodes per issue.}
+\label{tab:data}
+\small
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}
+\toprule
+Repository & Issues & Stored nodes & Median & Single node & Over 10 \\
+\midrule
+DVC & 1,102 & 488,874 & 4 & 252 & 325\\
+GeoPandas & 578 & 139,258 & 4 & 85 & 119\\
+Streamlink & 820 & 162,376 & 4 & 128 & 149\\
+NetworkX & 980 & 272,005 & 4 & 194 & 216\\
+pydicom & 276 & 176,719 & 7 & 35 & 105\\
+SQLFluff & 1,437 & 384,633 & 2 & 566 & 190\\
+Poetry & 460 & 185,500 & 4 & 76 & 103\\
+urllib3 & 336 & 141,803 & 4.5 & 67 & 98\\
+Shapely & 239 & 70,166 & 5 & 32 & 55\\
+\midrule
+\textbf{Overall} & \textbf{6,228} & \textbf{2,021,334} & \textbf{4} & \textbf{1,435} & \textbf{1,360}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The median issue has four labeled nodes and the mean is 11.18. The gap
+reflects a long upper tail. A developer who inspects ten locations could
+in principle cover an entire median-sized fix. For 1,360 issues, however,
+even perfect ordering would leave some edited locations outside that budget.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=.004cm,y=.64cm]
+\foreach \y/\lab/\n/\v in {3/1/1435/1435,2/2--3/1672/1672,1/4--5/841/841,0/6 or more/2280/2280}{
+\node[tag,anchor=east] at (-50,\y){\lab};
+\fill[teal] (0,\y-.28) rectangle (\v,\y+.28);
+\node[tag,anchor=west] at (\v,\y){\n};}
+\node[tag,anchor=east] at (-50,4){Nodes per fix};
+\node[tag,anchor=west] at (0,4){Held-out issues};
+\end{tikzpicture}
+\caption{Distribution of labeled fix sizes across the nine repositories. Each issue contributes once.}
+\end{figure}
+
+The distribution varies across projects. The median is two nodes in
+SQLFluff and seven in pydicom. For pydicom, 105 of 276 issues exceed
+ten labels. Thus raw performance differences between repositories combine
+ranking quality with a difference in the largest score each fix permits.
+We calculate this ceiling explicitly before interpreting the rankings.

@@ -1,0 +1,145 @@
+\chapter{Background and Related Work}
+\label{ch:background}
+\section{Issue-based localization}
+
+A localization system may receive a traceback, a small reproducer or only
+a description of unexpected behavior. This setting differs from fault
+localization based on execution traces, where the system can observe which
+statements run in passing and failing tests. The methods studied here use
+the report and stored repository artifacts. They require no test execution
+at prediction time.
+
+The prediction unit changes the difficulty of the task. A file ranker can
+succeed by identifying \texttt{sjoin.py}. A function ranker must also
+distinguish the operations inside that file. Mapping a patch to function
+and class nodes provides a common target across repositories whose files
+vary considerably in length. It also makes the treatment of nested
+definitions and multi-location patches important.
+
+\subsection{Search strategies}
+
+Agentless organizes localization into progressive stages that narrow the
+search from repository structure toward specific edit locations
+\cite{agentless}. LocAgent represents source entities and their dependencies
+as a graph that a language model can explore through tools \cite{locagent}.
+These approaches show two uses of structure. It can organize a search into
+successive decisions, and it can expose links between otherwise distant
+pieces of code.
+
+GREPO makes the ranking problem amenable to supervised graph learning by
+providing historical issue--patch pairs with reusable graph representations
+\cite{grepo}. A learned scoring function processes a candidate graph in a
+forward pass. Its quality depends on the nodes available to that pass and
+on the ordering it assigns them.
+
+\subsection{What counts as an unseen repository?}
+
+A chronological split asks whether earlier examples from a project help
+localize later issues in that project. A repository split asks whether a
+model can transfer to a codebase outside its supervised training set.
+The second question motivates our split. The held-out code is available
+for indexing at inference time. Prior exposure of pretrained encoders to
+public source code remains possible.
+
+\section{Lexical and dense retrieval}
+
+\subsection{Lexical evidence}
+
+A report containing \texttt{idxmatch} supplies an unusually specific search
+term. BM25 gives more weight to informative terms and limits the effect
+of repeating them in a long document \cite{bm25}. For a term \(t\) with
+frequency \(f_{t,d}\) in document \(d\), the term-frequency factor is
+\begin{equation}
+ \frac{(k_1+1) f_{t,d}}
+ {f_{t,d}+k_1(1-b+b|d|/\overline{L})}.
+\end{equation}
+Here \(k_1\) controls saturation, \(b\) controls length normalization and
+\(\overline{L}\) is average document length. The score sums these factors
+weighted by inverse document frequency over query terms. An index can
+preserve an exact identifier and also expose the components of a compound
+name. The document collection used to compute frequencies must respect
+the historical snapshot. BM25 provides a useful future control for
+issues rich in exact identifiers.
+
+\subsection{Semantic evidence}
+
+A dense retriever maps a query \(q\) and node text \(d_v\) to vectors.
+With nonzero embeddings \(u\) and \(z_v\), cosine similarity is
+\begin{equation}
+ s(q,v)=\frac{u^\top z_v}{\lVert u\rVert_2\lVert z_v\rVert_2}.
+ \label{eq:cos}
+\end{equation}
+This score can associate a phrase such as \emph{no matching geometries}
+with code that tests an empty collection. It can also give a high score
+to a unit test that describes the symptom precisely but requires no change.
+
+UniXcoder learns representations from code and related modalities
+\cite{unixcoder}. CodeRankEmbed is a retrieval encoder from the CoRNStack
+work on contrastive code retrieval \cite{cornstack,crmodel}. Both can
+rank code with their released weights. In this project, \emph{frozen}
+means that the localization task supplies no gradient updates to the
+encoder. GREPO uses a separate encoder, Qwen3-Embedding-8B, to construct
+its released query and node vectors \cite{grepo,qwen}. Changing encoders
+can change the ranking even with the same candidate set.
+
+\section{Graphs and message passing}
+
+Let \(h_v^{(\ell)}\) denote the state of node \(v\) at layer \(\ell\). A
+message-passing layer summarizes information sent by neighbors and combines
+it with the current state. In a source graph, a caller can supply evidence
+about a helper whose name says little about the reported symptom. Conversely,
+two functions in the same large module may serve unrelated purposes.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\node[box,text width=3cm] (file) at (0,1.8) {Module};
+\node[focus,text width=3cm] (a) at (-3,0) {Public function};
+\node[box,text width=3cm] (b) at (3,0) {Internal helper};
+\draw[flow] (file) -- node[tag,above left]{contains} (a);
+\draw[flow] (file) -- node[tag,above right]{contains} (b);
+\draw[flow] (a) -- node[tag,above]{calls} (b);
+\end{tikzpicture}
+\caption{Two routes between definitions in a schematic graph. A call links the functions directly. Containment relates them through the module.}
+\end{figure}
+
+Graph attention networks learn how to weight incoming messages
+\cite{gat}. With multiple heads, different sets of learned weights can
+emphasize different neighbors. The project model also supplies a learned
+representation of the edge type. An attention coefficient describes the
+relative weighting of one message in one layer. Establishing whether a
+relation improves localization requires an intervention such as removing
+the relation and retraining.
+
+\section{Position of this study}
+
+\begin{table}[H]
+\caption{How different approaches use the repository.}
+\small
+\begin{tabularx}{\linewidth}{@{}L{3cm}YY@{}}
+\toprule
+Approach & Source of ranking evidence & Role of structure \\
+\midrule
+BM25 \cite{bm25} & Overlapping terms & Defines documents and identifiers \\
+Dense retrieval & Similarity between vectors & Defines eligible nodes at a snapshot \\
+LocAgent \cite{locagent} & Language model decisions & Supports navigation between entities \\
+GREPO GAT \cite{grepo} & Supervised node scores & Defines candidates and carries messages \\
+Feature-only MLP & Supervised node scores & Reuses candidates without passing messages \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The original GREPO study uses a chronological 80/20 split within
+repositories for its main experiment. Its separate transfer experiment
+holds out nine repositories and scales training to 77 repositories
+\cite{grepo}. Our project uses 59 training repositories and a different
+test selection. DVC, GeoPandas and Streamlink are the three repositories
+shared by the two evaluation lists. Even for these three, the selection
+of issues can differ. We report results computed under the project split
+separately from the published benchmark.
+
+Comparing a frozen retriever with a supervised graph model measures the
+performance of two complete systems. A feature-only multilayer perceptron
+(MLP) can receive the same node features while ignoring edges during
+scoring. That comparison addresses the narrower question of whether
+propagation improves the ranking.

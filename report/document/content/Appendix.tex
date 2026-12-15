@@ -1,0 +1,85 @@
+\chapter{Reproducibility Notes}
+\label{app:repro}
+\section{Repository membership}
+
+The files \sourcefile{configs/repos/manual_train_59.txt} and
+\sourcefile{configs/repos/manual_eval_9.txt} define the two partitions.
+The manual launcher checks that the combined list has 68 distinct
+repositories. Table~\ref{tab:data} gives the test set. The training set
+below follows the file order.
+
+\begin{table}[H]
+\caption{Training repositories, read across each row.}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}YYY@{}}
+\toprule
+ntc-templates & wemake-python-styleguide & cryptography\\
+jupyter-ai & llama-stack & checkov\\
+tox & transitions & mesa\\
+conan & twine & falcon\\
+feature\_engine & filesystem\_spec & Flexget\\
+haystack & instructlab & kedro\\
+marshmallow & llama\_deploy & aider\\
+aiogram & ansible-lint & arviz\\
+attrs & babel & beancount\\
+beets & briefcase & cfn-lint\\
+Cirq & crawlee-python & csvkit\\
+datasets & dspy & dynaconf\\
+faststream & fonttools & icloud\_photos\_downloader\\
+openai-agents-python & patroni & pipenv\\
+privacyidea & pvlib-python & PyBaMM\\
+PyPSA & python-control & python\\
+python-telegram-bot & pyvista & qtile\\
+Radicale & scrapy-splash & segmentation\_models.pytorch\\
+smolagents & Solaar & tablib\\
+torchtune & WeasyPrint & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The initial holdout removes astropy, django, flask, matplotlib, pylint,
+sphinx and xarray. The expected embeddings were absent for mypy, jax,
+scipy and transformers. The additional exclusions in \sourcefile{exclude.txt}
+are ipython, keras, astroid, litellm, yt-dlp, pyomo and conda.
+
+\clearpage
+\section{Reconstructing the evaluation}
+
+The training entry point is \sourcefile{modal.ipynb}. It selects the
+manual training list and pairs it with the held-out list. The dense
+entry point is \sourcefile{dense_retrieval.ipynb}. An empty repository
+override selects the full test list, and a zero issue limit leaves the
+number of records uncapped. The input dataset resides under
+\sourcefile{/data/datasets/Grepo-LFS} on the
+\sourcefile{grepo-data-selective} volume.
+
+\begin{table}[H]
+\caption{Source files governing the experiment.}
+\small
+\begin{tabularx}{\linewidth}{@{}L{7.1cm}Y@{}}
+\toprule
+File & Responsibility \\
+\midrule
+\sourcefile{tools/modal_pipeline.py} & Split validation, job settings and final evaluation \\
+\sourcefile{tools/dense_retrieval.py} & Dense encoding, historical filtering and top lists \\
+\sourcefile{GNN_Joint_Train/bugloc_data.py} & Issue eligibility and label selection \\
+\sourcefile{GNN_Joint_Train/bugloc_subgraph.py} & Neighborhoods, edge filters and similarities \\
+\sourcefile{GNN_Joint_Train/QAGNN.py} & Attention layers and node scoring \\
+\sourcefile{GNN_Joint_Train/bugloc_query.py} & Pairwise ranking loss \\
+\sourcefile{GNN_Joint_Train/bugloc_trainer.py} & Training and full-label recall \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The preparation manifest records separate counts for GAT and the
+chronological split. The test label statistics use the saved test IDs
+and distinct valid entries in \sourcefile{patch_related_node_ids}. For
+each cutoff, averaging the ratio of the smaller of the cutoff and label
+count to the label count reproduces the theoretical ceilings.
+
+The two configuration records have job suffixes \sourcefile{040029_a96d6c}
+and \sourcefile{040346_fea13e} for A and B respectively. Both belong to
+the manual jobs dated 14 December 2026. The checkpoint metadata identifies
+the final epoch by its zero-based index 9. The dense evaluator stores
+one JSON record per issue. Repository name and issue ID together form
+the join key across methods.

@@ -1,0 +1,267 @@
+\chapter{Retrieval and Graph Reranking}
+\label{ch:method}
+\section{Two paths from an issue to a ranking}
+
+Let \(Q_q=(q_1,\ldots,q_m)\) be the rewritten queries for an issue,
+\(V_q\) the set of active functions and classes, and \(G_q\) the set of
+labeled edit locations. The two pipelines differ in where they spend
+computation. Dense retrieval scores all of \(V_q\). Graph reranking first
+constructs a set \(C_q\) around supplied anchors, then jointly updates its
+members. A node omitted from \(C_q\) cannot be recovered during reranking.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\node[box,text width=8.1cm] (q) at (0,0) {Issue rewrites, repository ID and snapshot index};
+\node[box,text width=5.8cm] (da) at (-3.65,-1.65) {Active functions and classes\\Path, name and code attributes};
+\node[focus,text width=5.8cm] (ga) at (3.65,-1.65) {Extractor and inferer anchors\\One-hop neighborhoods};
+\node[box,text width=5.8cm] (db) at (-3.65,-3.35) {Frozen encoder\\Query and code vectors};
+\node[focus,text width=5.8cm] (gb) at (3.65,-3.35) {Qwen3 dot products, anchor flag\\and typed edges};
+\node[box,text width=5.8cm] (dc) at (-3.65,-5.05) {Maximum cosine similarity\\over the rewrites};
+\node[focus,text width=5.8cm] (gc) at (3.65,-5.05) {Four graph attention layers\\and a node scoring network};
+\node[box,text width=8.1cm] (p) at (0,-6.8) {Top 20 original node IDs per issue};
+\draw[flow] (q.south) -- (da.north);
+\draw[flow] (q.south) -- (ga.north);
+\foreach \a/\b in {da/db,db/dc,ga/gb,gb/gc}{\draw[flow] (\a) -- (\b);}
+\draw[flow] (dc.south) -- (p.north);
+\draw[flow] (gc.south) -- (p.north);
+\end{tikzpicture}
+\caption{Full-snapshot retrieval on the left and the supervised GAT pipeline on the right. Each returns a ranking for evaluation against the same patch labels.}
+\label{fig:pipe}
+\end{figure}
+
+The GeoPandas example illustrates this distinction. A dense encoder can
+score a helper directly from its text. A graph scorer can combine that
+helper's features with information from adjacent definitions if candidate
+extraction includes it. The connection is useful only if it carries
+information relevant to the issue.
+
+\section{Dense retrieval with frozen encoders}
+
+\subsection{Constructing a query and a document}
+
+Each issue supplies several ways to search for the reported behavior.
+For GeoPandas record 127, one rewrite mentions the join function, another
+mentions concatenation, and a third focuses on the variable holding
+matches. We encode each query separately. A candidate document concatenates
+the node's path, name and textual attributes, separated by line breaks.
+The path helps distinguish identically named methods in different modules.
+
+The evaluator limits input sequences to 512 tokens by default. Keeping
+the path and name first ensures that both survive ordinary tail truncation.
+A long function can lose its final branch. This matters when the report
+describes an error handled near a return statement.
+
+\begin{table}[H]
+\caption{Encoder interfaces used by the dense evaluator. Both operate in inference mode.}
+\small
+\begin{tabularx}{\linewidth}{@{}L{3.25cm}YY@{}}
+\toprule
+Component & UniXcoder & CodeRankEmbed \\
+\midrule
+Checkpoint & \sourcefile{microsoft/unixcoder-base} & \sourcefile{nomic-ai/CodeRankEmbed}\\
+Query formatting & Encoder-only sequence markers & Retrieval instruction before the query \\
+Document formatting & Encoder-only sequence markers & Plain node text \\
+Pooling & Mean over non-padding token states & Model's sentence embedding interface \\
+Output & Unit-length vector & Unit-length vector \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The released models have different input conventions
+\cite{unixcoder,crmodel}. For UniXcoder we mask padding before averaging
+token states. For CodeRankEmbed the query receives the code-search
+instruction once. We normalize both code and query vectors and check that
+their entries are finite. An invalid vector stops evaluation because it
+would make the ranking difficult to interpret.
+
+\subsection{Ranking the historical snapshot}
+
+For each active node \(v\), the dense score is
+\begin{equation}
+ S_{\mathrm{dense}}(q,v)=\max_{1\leq j\leq m}
+       \widehat{u}_j^\top\widehat{z}_v,\qquad v\in V_q ,
+ \label{eq:dense}
+\end{equation}
+where hats denote unit vectors as in Equation~\eqref{eq:cos}. The maximum
+lets one precise rewrite promote a location even when other rewrites are
+less relevant. It also allows a single misleading rewrite to dominate.
+A mean over rewrites would reward agreement and could suppress a precise
+match mentioned only once.
+
+The evaluator avoids encoding the same node version separately for every
+issue. It first finds nodes alive for at least one requested snapshot.
+It encodes these nodes in chunks, computes similarities to the query
+vectors, takes the maximum for each issue and masks nodes outside
+Equation~\eqref{eq:life}. It then merges the best twenty scores from the
+current chunk with the running top twenty.
+
+This procedure gives the same score cutoff as sorting the full list.
+Any item below position twenty within a chunk already has twenty items
+at least as good as itself. It cannot improve the global top twenty.
+Ties at the boundary can admit multiple valid orderings. Intermediate
+embeddings stay in memory, and the output contains the ranked matches,
+their scores, labels and issue metadata.
+
+\section{From anchors to a candidate graph}
+
+The graph pipeline starts from two released anchor lists. The extractor
+provides a set of node IDs. The inferer supplies groups of candidate IDs,
+which the loader flattens and deduplicates. Where required, the loader
+checks the correspondence between inferred positions and node IDs in the
+snapshot. We distinguish this correction from filtering the final graph.
+
+Write \(A_e\) and \(A_i\) for the two seed sets, \(N_1(A)\) for a one-hop
+expansion including the seeds, and \(F\) for the default function and
+class filter. The standard configuration implements the union
+\begin{equation}
+ C_q=N_1(A_e)\ \cup\ F\bigl(N_1(A_i)\bigr).
+ \label{eq:cand}
+\end{equation}
+The expansion follows incoming edges in the supplied edge index. The
+model receives edges between selected nodes, with indices remapped to a
+local numbering. Predictions are converted back to repository IDs before
+comparison with the patch. Both runs use the standard anchor pipeline.
+Neither supplies an external file of GETv2 temporal candidates.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\node[focus] (a) at (0,1) {Anchor \(a\)};
+\node[box] (b) at (3.6,1) {Neighbor \(b\)};
+\node[box] (d) at (3.6,-.5) {Neighbor \(d\)};
+\node[focus] (c) at (7.2,-.5) {Anchor \(c\)};
+\node[box,dashed] (x) at (10.9,1) {Excluded \(x\)};
+\draw[flow] (b) -- (a);
+\draw[flow] (d) -- (a);
+\draw[flow] (b) -- (c);
+\draw[flow] (d) -- (c);
+\draw[flow,dashed] (x) -- (b);
+\end{tikzpicture}
+\caption{One-hop extraction in a schematic graph. Node \(x\) is two hops from a seed. Additional GAT layers cannot bring it into the extracted set.}
+\end{figure}
+
+\subsection{A difference in candidate eligibility}
+
+The dense path explicitly filters all predictions by node lifetime and
+type. In the saved GAT settings, the strict temporal node filter is
+disabled. The extractor branch also lacks the inferer branch's final type
+restriction. The GAT evaluator takes its highest scores across selected
+nodes. Equation~\eqref{eq:cand} therefore does not guarantee
+\(C_q\subseteq V_q\). The saved summaries do not reveal how often an
+out-of-snapshot or non-target node appeared in the rankings.
+
+This distinction affects interpretation in either direction. Extra nodes
+may displace a correct prediction, and a version from another time may
+supply information unavailable at the intended snapshot. A strict
+comparison would filter the input graph and allowable predictions under
+one common time policy before scoring.
+
+\section{Query features and graph attention}
+
+\subsection{Six features per candidate}
+
+The supplied Qwen3 node and rewrite vectors have 4,096 components
+\cite{grepo,qwen}. For node \(v\) we form one dot product \(s_j(v)\)
+per rewrite and append a binary anchor indicator
+\(a_v=\mathbf{1}[v\in A_e\cup A_i]\). The standard input is
+\begin{equation}
+ x_v=[s_1(v),s_2(v),s_3(v),s_4(v),s_5(v),a_v]^\top,\qquad
+ s_j(v)=z_v^\top u_j .
+\end{equation}
+The loader pads missing similarity columns with zero and truncates excess
+columns. The implementation uses dot products directly. Their equality
+to cosine similarities depends on the normalization of the released
+vectors. The graph model retains each similarity as a separate input,
+whereas Equation~\eqref{eq:dense} reduces the scores to a single maximum.
+
+For example, two candidates could receive the same maximum similarity
+while one matches several rewrites and the other matches only one. The
+six-feature vector preserves this distinction. An independently trained
+MLP could already exploit it, which motivates the control in RQ2.
+
+\subsection{Updating and scoring a node}
+
+An input projection maps each \(x_v\) into a 128-dimensional hidden state.
+For one attention head, a convenient expression for the edge-aware score
+on an incoming edge \(u\rightarrow v\) is
+\begin{align}
+ e_{uv}&=\operatorname{LeakyReLU}\bigl(
+ a_s^\top W h_u+a_t^\top W h_v+a_e^\top W_e r_{uv}\bigr),\\
+ \alpha_{uv}&=\frac{\exp(e_{uv})}
+ {\sum_{w\in\mathcal{N}(v)}\exp(e_{wv})},\qquad
+ m_v=\sum_{u\in\mathcal{N}(v)}\alpha_{uv}W h_u .
+\end{align}
+Here \(r_{uv}\) is the embedding of the edge relation and
+\(\mathcal{N}(v)\) is the incoming neighborhood used by the layer.
+The attention parameters are learned. This extends the attention
+mechanism of Veli\v{c}kovi\'c et al.~\cite{gat} with edge information.
+
+Four heads each produce 32 values. Their concatenation gives a
+128-dimensional update. Each block combines the transformed update and
+its input by concatenation followed by a learned projection. The residual
+path allows a strong local match to survive multiple updates. Four such
+blocks operate inside the extracted subgraph. The three-layer scoring
+network then maps the final state to one logit \(f_v\). Evaluation applies
+a sigmoid before ranking. Because this transform is monotone, the ranking
+has the same order as the logits up to numerical ties.
+
+\section{Training objective and controls}
+
+For a training issue define \(P=C_q\cap G_q\) and \(N=C_q\setminus G_q\).
+With both sets nonempty, training minimizes a pairwise hinge loss
+\begin{equation}
+ \mathcal{L}_q=\frac{1}{|P||N|}\sum_{p\in P}\sum_{n\in N}
+       \max(0,1-f_p+f_n).
+ \label{eq:loss}
+\end{equation}
+A changed function scoring 1.4 against an unchanged function scoring 0.8
+incurs a loss of 0.4. If the changed function scores 1.9 instead, the
+gap exceeds the unit margin and the pair incurs no loss. Averaging within
+an issue limits the influence of issues with many possible pairs.
+
+If extraction yields no positive candidate, the trainer skips that issue.
+Evaluation retains the full target set, so excluding every positive
+produces zero recall. This asymmetry explains why the number of training
+losses is smaller than the number of issues visited.
+
+A controlled scorer would compute \(f_v=\operatorname{MLP}(x_v)\) for
+each node using the exact same candidates, pairwise loss and training
+examples. This preserves the value of the anchors and the graph-based
+candidate generator. Only the GAT uses neighbors to change scores after
+extraction. Removing one edge group at a time after extraction would
+further isolate the role of relation types.
+
+\section{Implementation and reproducibility}
+
+The training notebook launches a CPU preparation step on Modal. It verifies
+the graph and embedding dimensions, constructs issue splits and prepares
+the query cache. A manifest records the selected repositories and counts.
+The training job streams repositories, saves epoch checkpoints and launches
+a separate evaluation of the last completed epoch on the held-out list.
+
+The dense notebook reads the existing raw node tables, graph, labels and
+rewrites. A CPU check verifies these inputs before the encoder job starts.
+Each encoder produces a separate file of matches per repository. A model
+weight cache can be reused across jobs. The dense evaluation path requires
+no GAT checkpoint and no persistent store of newly computed embeddings.
+
+\begin{table}[H]
+\caption{Artifacts used to verify the reported measurements.}
+\small
+\begin{tabularx}{\linewidth}{@{}L{4.2cm}Y@{}}
+\toprule
+Artifact & Evidence provided \\
+\midrule
+Preparation manifest & Repository membership, number of eligible issues and graph sizes \\
+Saved split and labels & Exact held-out IDs, snapshot indices and changed nodes \\
+GAT configuration and log & Optimizer settings, hardware, losses, skips and elapsed times \\
+GAT evaluation summary & Per-repository and pooled means at each inspection budget \\
+Dense prediction records & Issue-level matches, node names, similarity scores and labels \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The GAT summary stores aggregate scores. It cannot reconstruct a particular
+issue's ranking. An issue-level comparison therefore requires a separate
+export of both ranked lists together with their repository and issue IDs.

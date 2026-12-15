@@ -1,0 +1,46 @@
+\chapter{Conclusion and Future Work}
+\label{ch:conclusion}
+\section{What the study establishes}
+
+This project formulates bug localization as ranking the functions and
+classes associated with a repair. The manual split separates all 59
+training repositories from the nine evaluation repositories. It asks
+whether a model trained on one collection of codebases can transfer to
+another when the new repository's source and issue text are available.
+
+The data establish an important limit on how to read the results. A
+typical test issue has four labeled nodes, yet more than one fifth of the
+issues have over ten. An average top-ten recall of 100\% is impossible
+on this split. Even an ideal ordering of all labels reaches at most
+88.43\%. An extracted candidate set can lower this bound further.
+
+\section{Implications for localization}
+
+The spatial join example shows why a useful starting point and a complete
+repair are separate outcomes. A developer may benefit from seeing a
+single helper immediately. A tool gathering context for a larger repair
+also needs the other edited definitions. Reporting several inspection
+budgets makes both uses visible.
+
+The central distinction in the comparison is between reaching a location
+and scoring it. A model cannot promote a node that its candidate generator
+omits. When the candidate set already contains the correct definitions,
+the remaining question is whether information from neighboring nodes
+improves their ordering. The feature-only scorer is the key experimental
+control for that question.
+
+\section{Future work}
+
+The first priority is to enforce the same snapshot and target-type rules
+for both pipelines. Saving candidate IDs and rankings per issue would
+then support an analysis of exactly where the two methods disagree.
+Candidate misses would motivate better anchors or a different expansion
+radius. Frequent ranking errors on reachable labels would motivate
+changes to features or supervision.
+
+A second direction is to study whether past changes provide useful
+information beyond the current graph. A temporal retriever could propose
+locations that changed together before the issue. Such a comparison
+requires a strict time boundary and separate reporting of any improvement
+in candidate coverage. Repeated training seeds and additional repository
+splits would help determine how consistently the findings transfer.

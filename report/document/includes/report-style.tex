@@ -1,0 +1,48 @@
+\usepackage{lmodern}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\definecolor{teal}{HTML}{007974}
+\definecolor{mist}{HTML}{EAF3F4}
+\definecolor{rust}{HTML}{AC462D}
+\definecolor{ink}{HTML}{17324D}
+\definecolor{grid}{HTML}{D6DFE6}
+\hypersetup{hidelinks}
+\setlength{\headheight}{20pt}
+\addtolength{\topmargin}{-8pt}
+\setlength{\parskip}{.44\baselineskip}
+\setlength{\parindent}{0pt}
+\setlength{\intextsep}{11pt plus 2pt minus 2pt}
+\setlength{\emergencystretch}{2em}
+\setcounter{tocdepth}{1}
+\setcounter{secnumdepth}{2}
+\renewcommand{\arraystretch}{1.23}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\captionsetup{font=small,labelfont={bf,color=ink},labelsep=period}
+\captionsetup[table]{position=top,skip=6pt}
+\titleformat{\chapter}[display]{\bfseries\color{ink}}
+  {\large\textcolor{teal}{\MakeUppercase{\chaptertitlename}\enspace\thechapter}}{5pt}
+  {\huge}[\vspace{4pt}\titlerule]
+\titlespacing*{\chapter}{0pt}{0pt}{12pt}
+\titleformat{\section}{\Large\bfseries\color{ink}}{\thesection}{.7em}{}
+\titleformat{\subsection}{\large\bfseries\color{teal}}{\thesubsection}{.6em}{}
+\titlespacing*{\section}{0pt}{12pt}{4pt}
+\renewcommand{\chaptermark}[1]{\markboth{#1}{}}
+\fancypagestyle{plain}{
+ \fancyhf{}
+ \fancyhead[LE,RO]{\small\color{ink}\nouppercase{\leftmark}}
+ \fancyhead[LO,RE]{\small\textcolor{teal}{\textbf{HUST}\enspace / \enspace SoICT}}
+ \fancyfoot[RO,LE]{\small\textbf{\thepage}}
+ \fancyfoot[LO,RE]{\small\coursetitle\enspace / \enspace Repository-Level Bug Localization}
+ \renewcommand{\headrulewidth}{.4pt}
+ \renewcommand{\footrulewidth}{.4pt}}
+\pagestyle{plain}
+\raggedbottom
+\tikzset{box/.style={draw=ink!40,rounded corners=3pt,fill=ink!4,
+ align=center,inner sep=7pt,font=\sffamily\small,text=ink},
+ focus/.style={box,draw=teal,fill=mist},
+ flow/.style={-{Stealth[length=5pt]},thick,ink!75},
+ tag/.style={font=\sffamily\footnotesize,text=ink,align=center}}
+\newcommand{\hit}[1]{\ensuremath{\mathrm{Hit@}#1}}
+\newcommand{\sourcefile}[1]{\nolinkurl{#1}}
+\newcommand{\finding}[1]{\par\smallskip\noindent
+ \begingroup\setlength{\fboxsep}{10pt}\colorbox{mist}{\parbox{\dimexpr\linewidth-20pt\relax}{\color{ink}#1}}\endgroup\par\smallskip}

@@ -1,0 +1,85 @@
+\chapter{Introduction}
+\label{ch:intro}
+\section{A bug report as a search problem}
+
+What should a spatial join return if no two geometries overlap? A developer
+investigating this question in GeoPandas might first open the public
+\texttt{sjoin} function. The relevant implementation also contains helpers
+for different spatial predicates. A search for the operation can therefore
+find the right file while still missing part of the fix.
+
+The example comes from record 127 in the GeoPandas portion of our evaluation
+data. Its rewritten queries mention an empty collection of matches, a
+concatenation and an intersection check. The patch maps to three nodes.
+A developer who finds one helper has a useful entry point and still has
+two labeled locations left to inspect.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\node[box,text width=4cm] (query) at (0,0) {Spatial join with\\no matching geometries};
+\node[focus,text width=3.2cm] (op) at (5.1,0) {\texttt{sjoin.py}\\spatial join logic};
+\node[box,text width=3.8cm] (a) at (10.2,.8) {\texttt{find\_intersects}};
+\node[box,text width=3.8cm] (b) at (10.2,-.8) {\texttt{find\_contains}};
+\draw[flow] (query) -- (op);
+\draw[flow] (op.east) -- (a.west);
+\draw[flow] (op.east) -- (b.west);
+\end{tikzpicture}
+\caption{From a symptom to two helpers in the same module. The arrows show a developer's search through GeoPandas record 127.}
+\end{figure}
+
+A repository contains several kinds of evidence for this search. Identifiers
+and error messages can match the report directly. A code encoder can relate
+a description of an empty result to an implementation that uses different
+words. A call or containment relation can lead from a promising match to
+another part of the fix. Each source of evidence can also mislead the search.
+Tests often repeat the exact terminology of a report, and a widely used
+helper can connect many unrelated operations.
+
+\section{Task and scope}
+
+For each issue, the system returns an ordered list of likely edit locations.
+The intended search space consists of functions and classes in the
+repository snapshot associated with the issue. The patch linked to the
+report supplies the evaluation labels. We count a retrieved function once,
+even when the patch changes many lines inside it.
+
+A reviewer can inspect only a limited number of locations. We use ten
+as the primary inspection budget and also evaluate one, five and twenty.
+For a fix involving three labeled nodes, retrieving two of them gives
+two-thirds credit. This definition rewards broad coverage of the fix and
+distinguishes finding a starting point from finding every location.
+Generating or executing a repair falls outside the study.
+
+\section{Research questions}
+
+\begin{description}[leftmargin=1.45cm,style=multiline,labelwidth=1.15cm,itemsep=5pt]
+\item[RQ1] How much of a fix can a graph attention network (GAT) pipeline recover on unseen
+repositories, and how does it compare with dense retrieval on the same issues?
+\item[RQ2] Given identical candidates and input features, how much does
+learned message passing add to independent node scoring?
+\item[RQ3] Which node features and graph relations account for any gain?
+\item[RQ4] How do repository identity, fix size and inspection budget affect
+the observed results?
+\end{description}
+
+RQ1 and RQ4 concern the behavior of complete systems. RQ2 and RQ3
+require controlled comparisons that hold the candidate set fixed. Together
+they distinguish finding a useful region of code from ordering its members.
+
+\section{Contributions and organization}
+
+We use the graphs, rewrites, embeddings, labels and graph-learning
+implementation released with GREPO \cite{grepo}. Our work defines a
+repository-disjoint evaluation subset, integrates training and evaluation
+on Modal, and implements full-snapshot dense retrieval. We verify the
+issue counts against the split records, examine variation across
+repositories and calculate how the number of changed nodes constrains the
+metric.
+
+Chapter~\ref{ch:background} relates the task to code retrieval and graph
+learning. Chapter~\ref{ch:data} describes the benchmark subset.
+Chapter~\ref{ch:method} follows the two ranking procedures.
+Chapter~\ref{ch:results} reports the experiments and examines individual
+predictions. Chapter~\ref{ch:conclusion} summarizes the conclusions and
+the experiments needed to test their limits.

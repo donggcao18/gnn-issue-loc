@@ -1,0 +1,23 @@
+\chapter*{Abstract}
+\markboth{Abstract}{}
+A bug report can describe an operation precisely while leaving the responsible
+function unnamed. We study how to rank likely edit locations in Python
+repositories absent from supervised training. Using GREPO, we construct a
+repository-disjoint split of 15,570 eligible training issues from 59
+repositories and 6,228 test issues from nine other repositories. Our
+pipeline starts from candidate locations associated with an issue and
+uses a graph attention network to score neighboring definitions. We
+compare this approach with direct retrieval from the historical code
+snapshot and define controls for separating the effects of candidate
+selection, node features and learned message passing.
+
+Our evaluation measures the fraction of each patch recovered within a
+fixed inspection budget. Among the held-out issues, 1,360 have more
+than ten labeled nodes. Even an ideal ranking of all labels therefore
+has a mean recall ceiling of 88.43\% at ten predictions. We use this
+bound and candidate coverage to distinguish limits imposed by patch
+size from errors introduced by retrieval and ranking.
+
+\bigskip
+\noindent\textbf{Keywords}\quad Bug localization, graph attention, code retrieval,
+GREPO.

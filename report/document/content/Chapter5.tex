@@ -1,0 +1,283 @@
+\chapter{Experiments and Error Analysis}
+\label{ch:results}
+\section{Experimental protocol}
+\label{sec:traininglog}
+
+We evaluate transfer to the nine repositories in Table~\ref{tab:data}.
+Training never updates model parameters on those repositories. Each run
+saves an epoch-end checkpoint, and the manual evaluation process loads the
+last completed checkpoint after ten epochs. This gives one held-out
+evaluation per run. Neither configuration selects an epoch using the nine
+test repositories.
+
+The two GAT configurations differ in learning rate and effective batch size.
+One supervised example is a graph for one issue. Gradient accumulation
+combines contributions from successive graphs before each optimizer step.
+A training example with no positive candidate contributes no ranking loss.
+Consequently the number of records visited in an epoch can exceed the
+number that contribute gradients. A dense inference batch instead contains
+text sequences and involves no optimizer.
+
+\begin{table}[H]
+\caption{Training settings recovered from the two manual job configurations.}
+\small
+\begin{tabularx}{\linewidth}{@{}Yll@{}}
+\toprule
+Setting & GAT A & GAT B \\
+\midrule
+Learning rate & \(10^{-5}\) & \(10^{-4}\)\\
+Issues per optimizer update & 10 & 1\\
+Epochs & 10 & 10\\
+Optimizer and weight decay & AdamW, 0 & AdamW, 0\\
+Hidden width, heads, layers & 128, 4, 4 & 128, 4, 4\\
+Input and relation dimensions & 6 and 32 & 6 and 32\\
+Extractor and inferer radius & 1 hop each & 1 hop each\\
+Residual connection & Concatenation & Concatenation\\
+Hidden and attention dropout & 0.20 and 0.20 & 0.20 and 0.20\\
+Input and edge dropout settings & 0.05 and 0.15 & 0.05 and 0.15\\
+Scoring network & 3 layers & 3 layers\\
+Hardware & Tesla T4 & Tesla T4\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The script initializes the Python, NumPy and PyTorch random generators
+with 42. Changing both optimizer settings at once allows a comparison of
+the two configurations. Isolating their individual effects would require
+additional runs varying one setting at a time.
+
+\section{Evaluation metrics and attainable recall}
+
+GREPO uses the name \hit{K} for the fraction of an issue's changed
+nodes found in its first \(K\) results \cite{grepo}. Let \(P_{q,K}\) be
+the set of those predictions and \(T\) be the test issues. We report
+\begin{equation}
+ R_q(K)=\frac{|P_{q,K}\cap G_q|}{|G_q|},\qquad
+ \mathrm{Hit@}K=\frac{100}{|T|}\sum_{q\in T} R_q(K).
+ \label{eq:hit}
+\end{equation}
+Each issue carries the same weight even when its patch spans many nodes.
+Finding one of four labeled nodes contributes 25\% for that issue. A binary
+success measure would give the same issue full credit.
+
+There are two distinct limits on the achievable score. The first depends
+on the inspection budget and the second on candidate extraction. For a
+reranker restricted to \(C_q\),
+\begin{equation}
+ R_q(K)\ \leq\ \frac{\min(K,|G_q\cap C_q|)}{|G_q|}
+ \ \leq\ \frac{\min(K,|G_q|)}{|G_q|}.
+ \label{eq:ceil}
+\end{equation}
+For example, if extraction reaches three of four changed nodes and two
+appear in the top ten, candidate coverage is 75\% and \hit{10} is 50\%.
+Even perfect reranking of that set cannot reach the fourth node.
+
+\begin{table}[H]
+\caption{Theoretical recall ceilings from the held-out label counts.}
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\toprule
+Inspection budget & 1 & 5 & 10 & 20\\
+\midrule
+Maximum mean recall (\%) & 40.56 & 78.58 & 88.43 & 94.49\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+These bounds average the rightmost term in Equation~\eqref{eq:ceil}
+over all 6,228 label sets. They assume every label can be retrieved.
+The tighter bound requires the full set of candidate IDs before ranking.
+The top twenty alone cannot distinguish an absent label from one ranked
+twenty-first.
+
+\section{RQ1. End-to-end localization}
+
+The primary comparison uses \hit{10}. The other cutoffs show how quickly
+each method recovers additional locations as the inspection budget grows.
+A difference of five percentage points means that the average fraction
+of labeled nodes recovered per issue changes by 0.05. It does not imply
+that five percent more issues are completely localized.
+
+\begin{table}[H]
+\caption{End-to-end recall on the nine held-out repositories, in percent.}
+\label{tab:main}
+\small
+\begin{tabularx}{\linewidth}{@{}YL{2.6cm}rrrr@{}}
+\toprule
+Method & Task training & \hit{1} & \hit{5} & \hit{10} & \hit{20}\\
+\midrule
+\mainRows
+\bottomrule
+\end{tabularx}
+\end{table}
+
+An em dash denotes an unreported measurement throughout this chapter. The
+end-to-end comparison lets each method use its own candidate generator.
+BM25 supplies a lexical reference, frozen encoders measure semantic
+retrieval, and the two GAT configurations combine retrieval with supervised
+scoring. A direct Qwen3 ranking is especially useful because the GAT
+features originate from the same encoder family.
+
+\subsection{Variation across repositories}
+
+When a method covers only part of the test set, a comparison is meaningful
+on the common repository and issue IDs. A partial export cannot supply
+a nine-repository mean. For a complete export, let \(n_r\) be the number
+of issues in repository \(r\) and \(H_r\) its mean score. We distinguish
+\begin{equation}
+ H_{\mathrm{issue}}=\frac{\sum_r n_r H_r}{\sum_r n_r},
+ \qquad H_{\mathrm{repo}}=\frac{1}{9}\sum_r H_r .
+\end{equation}
+The first describes a uniformly sampled issue from the test collection.
+The second gives a small project the same weight as a large one. Comparing
+the two shows how much the distribution of test issues affects the result.
+
+\begin{table}[H]
+\caption{Repository-level \hit{10} in percent. GAT denotes configuration B.}
+\label{tab:repos}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Yrrrrrr@{}}
+\toprule
+Repository & Issues & BM25 & UniXcoder & CodeRankEmbed & Qwen3 & GAT\\
+\midrule
+\repoRows
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{RQ2. The contribution of message passing}
+
+An end-to-end gap includes the effects of the encoder, candidate pool,
+anchor signals and supervision. To isolate the effect of propagation,
+we define a second comparison in which all scorers receive the same
+candidate IDs for every issue. The Qwen3 control ranks these nodes by
+similarity. The MLP learns from the six features independently for each
+candidate. The graph neural network (GNN) variants also use the candidate subgraph.
+
+\begin{table}[H]
+\caption{Controlled ranking on identical candidates. All scores are percentages.}
+\small
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\toprule
+Scorer & \hit{1} & \hit{5} & \hit{10} & \hit{20}\\
+\midrule
+\controlledRows
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The primary contrast is GAT minus MLP at ten predictions. Matching the
+training issues, features, ranking loss and optimization budget limits
+other explanations for the difference. The MLP still benefits from the
+graph during candidate extraction. A small difference would therefore
+leave open the possibility that graph structure is useful mainly for
+finding candidates.
+
+\section{RQ3. Features and graph relations}
+
+A feature ablation masks one input group while retaining the same
+candidate nodes. Masking similarity removes five values per node.
+Masking the anchor indicator removes the direct distinction between a
+starting point and a neighbor. These controls test whether the scorer
+depends on textual relevance and anchor membership in different ways.
+
+For an edge ablation, the graph first undergoes normal candidate
+extraction. We then remove the selected relation and its reverse edges.
+This order preserves the available targets. Removing edges before
+extraction could lower coverage and change the ranking problem itself.
+Each variant requires a fresh training run.
+
+\begin{table}[H]
+\caption{Component ablations. The final column is variant minus full GAT in percentage points at rank ten.}
+\small
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\toprule
+Variant & \hit{5} & \hit{10} & \hit{20} & Change (pp)\\
+\midrule
+\ablationRows
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{RQ4. Fix complexity and error analysis}
+
+The number of edited nodes provides a simple measure of the extent of a
+repair. We group issues by the size of the ground-truth set before
+examining any predictions. Candidate coverage is the mean of
+\(\lvert G_q\cap C_q\rvert/\lvert G_q\rvert\). Within each group we
+compare the same dense reference, Qwen3, with GAT B at rank ten.
+
+\begin{table}[H]
+\caption{Coverage and \hit{10} by patch size. The last column subtracts Qwen3 from GAT B.}
+\small
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}
+\toprule
+Labeled nodes & Issues & Coverage & Qwen3 & GAT B & Gap (pp)\\
+\midrule
+\complexityRows
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Every patch in the first three groups fits within ten positions. A decline
+across those groups would therefore require an explanation beyond the
+finite inspection budget. The final group includes both six-node fixes
+and changes spanning more than ten definitions. Its interpretation
+requires the ceiling in Equation~\eqref{eq:ceil}.
+
+\subsection{Diagnosing a missed location}
+
+In the opening GeoPandas example, the patch maps to nodes 11125, 11126
+and 11127 at snapshot index 521. Suppose a ranking includes the two
+helpers but omits node 11125 from its first ten positions. The resulting
+recall would be two thirds. This single value is consistent with two
+different failures.
+
+If the missing definition was absent from the candidate graph, improving
+the scorer alone cannot recover it. The next investigation concerns
+anchor selection and graph expansion. If the definition was present,
+inspection of its similarity features and neighboring nodes can help
+explain why it fell below the cutoff. Saving the full candidate set
+alongside each top list makes this distinction observable.
+
+\section{Computational cost}
+
+Retrieval has both an initial cost and a recurring cost. Encoding every
+node can dominate the first run, while a cached index can serve many
+queries. Our dense workflow encodes in memory during a job. The GAT path
+reuses released embeddings. Their original generation cost is unknown
+unless measured independently. Comparing only the final scoring loops
+would hide this difference.
+
+\begin{table}[H]
+\caption{Cost by processing stage. N/A marks an inapplicable stage.}
+\small
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\toprule
+Method & \makecell{Index or\\encode (min)} & \makecell{Training\\(min)} &
+\makecell{Ranking\\(ms/issue)} & \makecell{Peak GPU\\memory (GiB)}\\
+\midrule
+\costRows
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Threats to validity}
+
+\textbf{Historical validity.} The saved GAT configuration lacks strict
+temporal node filtering. The dense path enforces a lifetime check.
+Repository separation prevents supervised fitting on the test projects,
+but it cannot guarantee that every graph operation uses only the intended
+code version.
+
+\textbf{Selection and labels.} Data availability and file size influenced
+repository selection. Usable anchors are also required for eligibility.
+The findings apply to this set of Python projects and linked patches.
+A patch can contain incidental edits, while another valid repair might
+change a different set of nodes.
+
+\textbf{Uncertainty.} Aggregate scores cannot establish which individual
+issues changed outcome. Paired comparisons require aligned predictions.
+Resampling matched issues within each repository can quantify sampling
+uncertainty, while repeated training seeds address a separate source of
+variation in the learned model.

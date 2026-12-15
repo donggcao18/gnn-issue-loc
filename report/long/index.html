@@ -1,0 +1,1042 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Repository-Level Bug Localization</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="viewport">
+      <main class="stage">
+        <!-- ==================== SLIDE 1: Research presentation ==================== -->
+        <section
+          class="slide active"
+          aria-label="Slide 1: Research presentation"
+        >
+          <div class="top">
+          </div>
+          <div class="title">
+            <div>
+              <h1>Repository-Level<br />Bug Localization</h1>
+              <p class="subtitle muted">
+                Problem Formulation, Representation &amp; Model Training
+              </p>
+            </div>
+            <aside class="course">
+              <p class="kicker">Course</p>
+              <p>Course name<br />Course code</p>
+            </aside>
+          </div>
+          <div class="members">
+            <div class="member">
+              <b><i>01</i> Member name</b><span>Student ID</span>
+            </div>
+            <div class="member">
+              <b><i>02</i> Member name</b><span>Student ID</span>
+            </div>
+            <div class="member">
+              <b><i>03</i> Member name</b><span>Student ID</span>
+            </div>
+            <div class="member">
+              <b><i>04</i> Member name</b><span>Student ID</span>
+            </div>
+            <div class="member">
+              <b><i>05</i> Member name</b><span>Student ID</span>
+            </div>
+          </div>
+          <div class="foot">
+            <b>01 / 09</b>
+          </div>
+        </section>
+        <!-- ==================== SLIDE 2: Motivation ==================== -->
+        <section class="slide" aria-label="Slide 2: Motivation">
+          <div class="top">
+            <span>Motivation</span>
+          </div>
+          <div class="heading">
+            <p class="kicker">A real-world scenario</p>
+            <h2>Before fixing a bug, where do you even look?</h2>
+          </div>
+          <div class="scenario">
+            <div class="issue-card">
+              <div class="label">conda-build · issue #14702</div>
+              <p class="issue-context">
+                A DevOps engineer reports that a Linux CI job is running out of
+                disk space:
+              </p>
+              <blockquote class="issue-quote">
+                “These temp directories <code>/tmp/tmpxxxxxx</code> are not
+                getting cleaned up on Linux, so they can easily fill up a drive
+                for very large packages in CI jobs.”
+              </blockquote>
+              <p class="issue-takeaway">
+                The report describes a symptom and a temp path — it gives no
+                <b>source file, class, or function</b> to inspect.
+              </p>
+            </div>
+            <div class="scenario-right">
+              <div class="scenario-block">
+                <div class="label">The developer bottleneck</div>
+                <p>
+                  Given a bug report or change requirement, engineers must first
+                  find <b>where in the codebase</b> edits belong before writing
+                  a single line of fix.
+                </p>
+              </div>
+              <div class="scenario-block">
+                <div class="label red">Why it is hard</div>
+                <ul class="stage-list red-dots">
+                  <li>
+                    <b>Large search space:</b> a single call chain can cross
+                    many files in a repository of thousands.
+                  </li>
+                  <li>
+                    <b>Vocabulary gap:</b> the words in a bug report rarely
+                    match the identifiers in the source code.
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <p class="insight">
+            <b>Bug localization</b> automates this first step — narrowing a
+            repository down to the few entities most likely to need a change.
+          </p>
+          <div class="foot">
+            <b>02 / 09</b>
+          </div>
+        </section>
+        <!-- ==================== SLIDE 3: Problem overview ==================== -->
+        <section class="slide" aria-label="Slide 3: Problem overview">
+          <div class="top">
+            <span>Problem overview</span>
+          </div>
+          <div class="heading">
+            <p class="kicker">The intuition</p>
+            <h2>What is repository-level bug localization?</h2>
+          </div>
+          <p class="lead">
+            Given a bug report and a whole codebase, pinpoint the exact
+            <b>functions or classes</b> that need to be changed.
+          </p>
+          <div class="terms">
+            <div class="take">
+              <div class="n">01</div>
+              <h3>Issue report</h3>
+              <p>
+                A natural-language description of a bug, such as symptoms,
+                error messages, or steps to reproduce it.
+              </p>
+            </div>
+            <div class="take">
+              <div class="n">02</div>
+              <h3>Base commit</h3>
+              <p>
+                The exact repository snapshot where the bug resides — capturing
+                the codebase state before any fix.
+              </p>
+            </div>
+            <div class="take">
+              <div class="n">03</div>
+              <h3>Target code entities</h3>
+              <p>
+                Individual <b>functions or classes</b> (fine granularity)
+                searched across the <b>entire repository</b> (wide scope).
+              </p>
+            </div>
+          </div>
+          <p class="insight">
+            <b>Core goal:</b> map an informal bug report and buggy snapshot to a
+            short ranked list of candidate functions or classes.
+          </p>
+          <div class="foot">
+            <b>03 / 09</b>
+          </div>
+        </section>
+        <!-- ==================== SLIDE 4: Problem formulation ==================== -->
+        <section class="slide" aria-label="Slide 4: Problem formulation">
+          <div class="top">
+            <span>Problem formulation</span>
+          </div>
+          <div class="heading">
+            <p class="kicker">Inputs, outputs &amp; labels</p>
+            <h2>Formulating it as a prediction task</h2>
+          </div>
+          <div class="twocol">
+            <div class="callout">
+              <div class="label">Prediction inputs (inference)</div>
+              <p>
+                The model sees only the <b>issue report</b> and buggy
+                <b>base commit</b>, then ranks candidate functions and classes.
+              </p>
+            </div>
+            <div class="callout redline">
+              <div class="label red">Retrospective labels (train &amp; eval)</div>
+              <p>
+                Ground truth comes from the merged <b>pull request (PR)</b>:
+                modified functions and classes mapped back to the base commit.
+              </p>
+            </div>
+          </div>
+          <svg
+            class="workflow"
+            viewBox="0 0 1164 245"
+            role="img"
+            aria-label="At inference, an issue report and base commit enter the localization model to produce ranked functions and classes; retrospectively, a merged pull request supplies ground-truth labels for training and evaluation"
+          >
+            <defs>
+              <marker
+                id="arr"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M0 0L10 5L0 10z" fill="#1d4ed8" />
+              </marker>
+              <marker
+                id="arr-red"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M0 0L10 5L0 10z" fill="#d9480f" />
+              </marker>
+            </defs>
+            <g font-family="DeckSans" font-size="18" fill="#141619">
+              <rect
+                x="0"
+                y="20"
+                width="200"
+                height="66"
+                rx="3"
+                fill="#fff"
+                stroke="#b7bbc0"
+              />
+              <text x="100" y="59" text-anchor="middle">Issue report</text>
+              <rect
+                x="0"
+                y="126"
+                width="200"
+                height="66"
+                rx="3"
+                fill="#fff"
+                stroke="#b7bbc0"
+              />
+              <text x="100" y="165" text-anchor="middle">Base commit</text>
+              <rect
+                x="290"
+                y="73"
+                width="230"
+                height="66"
+                rx="3"
+                fill="#eef3ff"
+                stroke="#1d4ed8"
+              />
+              <text x="405" y="112" text-anchor="middle">
+                Localization model
+              </text>
+              <rect
+                x="600"
+                y="73"
+                width="220"
+                height="66"
+                rx="3"
+                fill="#fff"
+                stroke="#1d4ed8"
+              />
+              <text x="710" y="101" text-anchor="middle">
+                Ranked functions
+              </text>
+              <text x="710" y="124" text-anchor="middle">and classes</text>
+              <rect
+                x="944"
+                y="67"
+                width="220"
+                height="78"
+                rx="3"
+                fill="#fff5f0"
+                stroke="#d9480f"
+              />
+              <text x="1054" y="100" text-anchor="middle">Merged PR</text>
+              <text
+                x="1054"
+                y="124"
+                text-anchor="middle"
+                font-size="15"
+                fill="#4c535a"
+              >
+                modified entities
+              </text>
+            </g>
+            <g
+              fill="none"
+              stroke="#1d4ed8"
+              stroke-width="2"
+              marker-end="url(#arr)"
+            >
+              <path d="M200 53H246L290 95" />
+              <path d="M200 159H246L290 117" />
+              <path d="M520 106H600" />
+            </g>
+            <g
+              fill="none"
+              stroke="#d9480f"
+              stroke-width="2"
+              stroke-dasharray="6 5"
+              marker-end="url(#arr-red)"
+            >
+              <path d="M944 106H820" />
+            </g>
+            <g font-family="DeckSans" text-anchor="middle">
+              <text x="560" y="94" font-size="14" fill="#1d4ed8">ranks</text>
+              <text x="882" y="94" font-size="14" fill="#d9480f">
+                ground truth
+              </text>
+              <text x="882" y="128" font-size="13" fill="#5c6166">
+                not an input
+              </text>
+            </g>
+            <g stroke-width="1">
+              <line x1="0" y1="214" x2="820" y2="214" stroke="#cbd5e1" />
+              <line x1="944" y1="214" x2="1164" y2="214" stroke="#f3c6b6" />
+            </g>
+            <g
+              font-family="DeckSans"
+              font-size="12"
+              font-weight="bold"
+              letter-spacing="1.4"
+              text-anchor="middle"
+            >
+              <text x="410" y="234" fill="#1d4ed8">
+                BEFORE FIX · PREDICTION TIME
+              </text>
+              <text x="1054" y="234" fill="#d9480f">AFTER FIX · LABELS</text>
+            </g>
+          </svg>
+          <div class="bottom-note">
+            <p>
+              <b>Key challenge:</b> ranking functions across an entire
+              repository requires structural context — not just keyword overlap.
+            </p>
+          </div>
+          <div class="foot">
+            <b>04 / 09</b>
+          </div>
+        </section>
+        <!-- ==================== SLIDE 5: Graph representation ==================== -->
+        <section class="slide" aria-label="Slide 5: Graph representation">
+          <div class="top">
+            <span>Graph representation</span>
+          </div>
+          <div class="heading">
+            <p class="kicker">Structure adds context</p>
+            <h2>Why represent a code repository as a graph?</h2>
+          </div>
+          <div class="contrast">
+            <div>
+              <div class="label red">Text alone</div>
+              <h3>Matches can miss relationships.</h3>
+              <p class="muted">
+                Keyword retrieval focuses on wording; large language models
+                (LLMs) can be limited by how much repository context fits at
+                once.
+              </p>
+            </div>
+            <div>
+              <div class="label">Connected code</div>
+              <h3>Dependencies make context explicit.</h3>
+              <p class="muted">
+                Containment, calls, and inheritance connect code entities even
+                when their names share few words.
+              </p>
+            </div>
+          </div>
+          <svg
+            class="graph"
+            viewBox="0 0 1164 247"
+            role="img"
+            aria-label="A file contains a class, the class contains a method, and the method calls a function"
+          >
+            <g stroke="#8d99a7" stroke-width="2" fill="none">
+              <path d="M210 126H366" />
+              <path d="M525 126H680" />
+              <path d="M839 126H996" />
+            </g>
+            <g font-family="DeckSans" text-anchor="middle">
+              <g fill="#4c535a" font-size="16">
+                <text x="288" y="108">contains</text>
+                <text x="603" y="108">contains</text>
+                <text x="917" y="108">calls</text>
+              </g>
+              <g fill="#fff" stroke="#1d4ed8" stroke-width="2">
+                <rect x="50" y="96" width="160" height="60" rx="30" />
+                <rect x="366" y="96" width="159" height="60" rx="30" />
+                <rect x="680" y="96" width="159" height="60" rx="30" />
+                <rect x="996" y="96" width="160" height="60" rx="30" />
+              </g>
+              <g fill="#141619" font-size="19">
+                <text x="130" y="133">File</text>
+                <text x="445" y="133">Class</text>
+                <text x="759" y="133">Method</text>
+                <text x="1076" y="133">Function</text>
+              </g>
+            </g>
+          </svg>
+          <p class="insight">
+            <b>GNN intuition:</b> a Graph Neural Network updates each node by
+            combining its own information with information from neighboring
+            nodes.
+          </p>
+          <div class="foot">
+            <b>05 / 09</b>
+          </div>
+        </section>
+        <!-- ==================== SLIDE 6: Single-commit graph ==================== -->
+        <section class="slide" aria-label="Slide 6: Single-commit graph">
+          <div class="top">
+            <span>Single-commit graph</span>
+          </div>
+          <div class="heading">
+            <p class="kicker">From repository to graph</p>
+            <h2>Single-commit graph construction</h2>
+          </div>
+          <div class="figure-layout">
+            <div>
+              <div class="figure-zone">
+                <img
+                  src="figures/figure3.png"
+                  alt="Paper Figure 3: file hierarchy, AST extraction and static analysis"
+                />
+              </div>
+              <p class="caption">
+                Figure 3 · Repository-to-graph construction for one commit.
+                Source: Wang et al., GREPO, Fig. 3.
+              </p>
+            </div>
+            <div class="guide">
+              <div class="step">
+                <span class="n">01</span>
+                <div>
+                  <h3>Start with the file hierarchy</h3>
+                  <p>
+                    Directories and Python files provide the repository’s outer
+                    structure.
+                  </p>
+                </div>
+              </div>
+              <div class="step">
+                <span class="n">02</span>
+                <div>
+                  <h3>Extract structure &amp; dependencies</h3>
+                  <p>
+                    Abstract Syntax Tree (AST) containment and static analysis
+                    yield containment, calls and inheritance, each with reverse
+                    edges.
+                  </p>
+                </div>
+              </div>
+              <div class="step">
+                <span class="n">03</span>
+                <div>
+                  <h3>Assemble one graph</h3>
+                  <p>
+                    Four node types represent Directory, File, Class and
+                    Function entities at this commit.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="foot">
+            <b>06 / 09</b>
+          </div>
+        </section>
+        <!-- ==================== SLIDE 7: Temporal graph ==================== -->
+        <section class="slide" aria-label="Slide 7: Temporal graph">
+          <div class="top">
+            <span>Temporal graph</span>
+          </div>
+          <div class="heading">
+            <p class="kicker">One graph, many snapshots</p>
+            <h2>Why one temporal graph instead of rebuilding per bug?</h2>
+          </div>
+          <div class="trade">
+            <div>
+              <div class="label red">Naive approach</div>
+              <p>
+                Rebuild a full repository graph for every bug’s base commit;
+                unchanged code is repeatedly parsed and duplicated.
+              </p>
+            </div>
+            <div>
+              <div class="label">Temporal approach</div>
+              <p>
+                Use <b>git diff</b> to update only changed entities and reuse
+                unchanged nodes across commits via <b>[start, end)</b> lifespans.
+              </p>
+            </div>
+          </div>
+          <svg
+            class="timeline"
+            viewBox="0 0 1164 252"
+            role="img"
+            aria-label="Left: compaction example of 100 entities across 3 base commits showing 300 nodes naive versus 104 nodes temporal. Right: node validity intervals showing an unchanged node reused across commits and an edited node retiring at commit 3 and opening version 2."
+          >
+            <defs>
+              <marker
+                id="arrow2"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto"
+              >
+                <path d="M0 0L10 5L0 10z" fill="#1d4ed8" />
+              </marker>
+            </defs>
+            <!-- Left panel: Toy compaction example -->
+            <g font-family="DeckSans">
+              <text
+                x="0"
+                y="18"
+                font-size="12"
+                font-weight="bold"
+                letter-spacing="1.3"
+                fill="#5c6166"
+              >
+                EXAMPLE · 100 ENTITIES, 3 BASE COMMITS (2 EDITS EACH)
+              </text>
+              <!-- Naive row -->
+              <text x="0" y="50" font-size="15" font-weight="bold" fill="#d9480f">
+                Naive: 3 separate graphs
+              </text>
+              <text
+                x="540"
+                y="50"
+                font-size="15"
+                font-weight="bold"
+                text-anchor="end"
+                fill="#d9480f"
+              >
+                300 nodes
+              </text>
+              <g fill="#fff5f0" stroke="#d9480f" stroke-width="1.5">
+                <rect x="0" y="61" width="162" height="42" rx="3" />
+                <rect x="189" y="61" width="162" height="42" rx="3" />
+                <rect x="378" y="61" width="162" height="42" rx="3" />
+              </g>
+              <g font-size="15" fill="#141619" text-anchor="middle">
+                <text x="81" y="87">c1 · 100</text>
+                <text x="270" y="87">c2 · 100</text>
+                <text x="459" y="87">c3 · 100</text>
+              </g>
+              <g font-size="17" fill="#8d99a7" text-anchor="middle">
+                <text x="175.5" y="88">+</text>
+                <text x="364.5" y="88">+</text>
+              </g>
+              <text x="0" y="122" font-size="13" fill="#5c6166">
+                Unchanged entities are re-parsed and stored 3 times
+              </text>
+              <!-- Temporal row -->
+              <text x="0" y="160" font-size="15" font-weight="bold" fill="#1d4ed8">
+                Temporal: 1 shared graph
+              </text>
+              <text
+                x="540"
+                y="160"
+                font-size="15"
+                font-weight="bold"
+                text-anchor="end"
+                fill="#1d4ed8"
+              >
+                104 nodes
+              </text>
+              <rect
+                x="0"
+                y="171"
+                width="244"
+                height="42"
+                rx="3"
+                fill="#eef3ff"
+                stroke="#1d4ed8"
+                stroke-width="1.8"
+              />
+              <rect
+                x="272"
+                y="171"
+                width="86"
+                height="42"
+                rx="3"
+                fill="#dbeafe"
+                stroke="#1d4ed8"
+                stroke-width="1.5"
+              />
+              <rect
+                x="386"
+                y="171"
+                width="86"
+                height="42"
+                rx="3"
+                fill="#dbeafe"
+                stroke="#1d4ed8"
+                stroke-width="1.5"
+              />
+              <g font-size="15" fill="#141619" text-anchor="middle">
+                <text x="122" y="197">Base · 100 shared</text>
+                <text x="315" y="197">+2 (c2)</text>
+                <text x="429" y="197">+2 (c3)</text>
+              </g>
+              <g font-size="17" fill="#8d99a7" text-anchor="middle">
+                <text x="258" y="198">+</text>
+                <text x="372" y="198">+</text>
+              </g>
+              <text x="0" y="232" font-size="13" fill="#5c6166">
+                Only modified entities add new versioned nodes
+              </text>
+            </g>
+            <!-- Divider -->
+            <line
+              x1="574"
+              y1="6"
+              x2="574"
+              y2="242"
+              stroke="#d9dce0"
+              stroke-width="1"
+            />
+            <!-- Right panel: Validity mechanism -->
+            <g font-family="DeckSans">
+              <text
+                x="604"
+                y="18"
+                font-size="12"
+                font-weight="bold"
+                letter-spacing="1.3"
+                fill="#5c6166"
+              >
+                MECHANISM · NODE VALIDITY [start_commit, end_commit)
+              </text>
+              <g font-size="14" fill="#4c535a" text-anchor="middle">
+                <text x="768" y="48">c1</text>
+                <text x="884" y="48">c2</text>
+                <text x="1000" y="48">c3</text>
+                <text x="1116" y="48">c4</text>
+              </g>
+              <g stroke="#e2e5e9" stroke-width="1">
+                <path
+                  d="M768 58V210 M884 58V210 M1000 58V210 M1116 58V210"
+                />
+              </g>
+              <g font-size="15" fill="#141619">
+                <text x="604" y="90">Unchanged</text>
+                <text x="604" y="146">Edited (v1)</text>
+                <text x="604" y="196">Edited (v2)</text>
+              </g>
+              <!-- Handoff connector at c3 -->
+              <line
+                x1="1000"
+                y1="148"
+                x2="1000"
+                y2="184"
+                stroke="#d9480f"
+                stroke-width="1.5"
+                stroke-dasharray="3 3"
+              />
+              <!-- Lifespan bars -->
+              <g stroke="#1d4ed8" stroke-width="3.5" fill="none">
+                <path d="M768 85H1154" marker-end="url(#arrow2)" />
+                <path d="M768 141H1000" />
+                <path d="M1000 191H1154" marker-end="url(#arrow2)" />
+              </g>
+              <circle cx="768" cy="85" r="6.5" fill="#1d4ed8" />
+              <circle cx="768" cy="141" r="6.5" fill="#1d4ed8" />
+              <circle
+                cx="1000"
+                cy="141"
+                r="6.5"
+                fill="#faf9f6"
+                stroke="#1d4ed8"
+                stroke-width="3.5"
+              />
+              <circle cx="1000" cy="191" r="6.5" fill="#1d4ed8" />
+              <text
+                x="784"
+                y="107"
+                font-size="13"
+                fill="#1d4ed8"
+                paint-order="stroke"
+                stroke="#faf9f6"
+                stroke-width="4"
+              >
+                reused across all snapshots
+              </text>
+              <text
+                x="1014"
+                y="145"
+                font-size="13"
+                fill="#4c535a"
+                paint-order="stroke"
+                stroke="#faf9f6"
+                stroke-width="4"
+              >
+                end = c3 (excluded)
+              </text>
+              <text x="604" y="234" font-size="13" fill="#5c6166">
+                <tspan fill="#1d4ed8">●</tspan> start included &nbsp;&nbsp;
+                <tspan fill="#1d4ed8">○</tspan> end excluded &nbsp;&nbsp;
+                <tspan fill="#1d4ed8">→</tspan> still live (end unset)
+              </text>
+            </g>
+          </svg>
+          <p class="insight">
+            <b>Real-world scale (SciPy, GREPO Fig. 4):</b>
+            <span class="blue"><b>61,158</b></span> incremental node updates vs.
+            <span class="red"><b>1,159,229</b></span> full-rebuild nodes
+            (<b>~19× fewer</b>).
+          </p>
+          <div class="foot">
+            <b>07 / 09</b>
+          </div>
+        </section>
+        <!-- ==================== SLIDE 8: Dataset pipeline ==================== -->
+        <section class="slide" aria-label="Slide 8: Dataset pipeline">
+          <div class="top">
+            <span>Dataset pipeline</span>
+          </div>
+          <div class="heading">
+            <p class="kicker">End-to-end overview</p>
+            <h2>Dataset construction pipeline</h2>
+          </div>
+          <div class="figure-layout">
+            <div>
+              <div class="figure-zone fig2">
+                <img
+                  src="figures/figure2.png"
+                  alt="Paper Figure 2: temporal graph, issue and pull request inputs, and graph neighborhoods"
+                />
+              </div>
+              <p class="caption">
+                Figure 2 · Three-stage dataset construction overview. Source:
+                Wang et al., GREPO, Fig. 2.
+              </p>
+              <div class="stats">
+                <div><strong>86</strong><span>Python repositories</span></div>
+                <div>
+                  <strong>47,294</strong><span>bug-fixing instances</span>
+                </div>
+              </div>
+            </div>
+            <div class="guide">
+              <div class="step">
+                <span class="n">01</span>
+                <div>
+                  <h3>Build the temporal graph</h3>
+                  <p>
+                    Convert commit history into one incrementally updated graph
+                    (covered on Slides 6–7).
+                  </p>
+                </div>
+              </div>
+              <div class="step">
+                <span class="n">02</span>
+                <div>
+                  <h3>Derive bug labels</h3>
+                  <p>
+                    Link merged PRs to issues with leakage control, then map
+                    modified code to the base snapshot.
+                  </p>
+                </div>
+              </div>
+              <div class="step">
+                <span class="n">03</span>
+                <div>
+                  <h3>Prepare GNN inputs</h3>
+                  <p>
+                    Compute node features, select anchor nodes, and extract
+                    local K-hop subgraphs for training.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="foot">
+            <b>08 / 09</b>
+          </div>
+        </section>
+        <!-- ==================== SLIDE 9: Learning examples ==================== -->
+        <section class="slide" aria-label="Slide 9: Learning examples">
+          <div class="top">
+            <span>Learning examples</span>
+          </div>
+          <div class="heading">
+            <p class="kicker">Unpacking stages 02 &amp; 03</p>
+            <h2>From snapshots to GNN-ready examples</h2>
+          </div>
+          <div class="stage-pair">
+            <div>
+              <div class="label red">Stage 02 · Leakage-safe labels</div>
+              <h3>Link PRs without leaking the fix</h3>
+              <ul class="stage-list red-dots">
+                <li>
+                  <b>PR–issue matching:</b> pair merged PRs with issues via
+                  closing keywords (e.g., <i>fixes #123</i>).
+                </li>
+                <li>
+                  <b>Leakage control:</b> keep only issue title and initial
+                  body; exclude comments and PR review threads.
+                </li>
+                <li>
+                  <b>Snapshot mapping:</b> map modified functions and classes
+                  back to node IDs at the base commit.
+                </li>
+              </ul>
+            </div>
+            <div>
+              <div class="label">Stage 03 · Features &amp; subgraphs</div>
+              <h3>Focus the GNN on local neighborhoods</h3>
+              <ul class="stage-list">
+                <li>
+                  <b>Why prune?</b> Full repo snapshots exceed GPU memory and
+                  dilute signal with irrelevant code.
+                </li>
+                <li>
+                  <b>Node features:</b> encode node text + file path into dense
+                  embeddings and issue–node similarity scores.
+                </li>
+                <li>
+                  <b>Anchors &amp; K-hop subgraphs:</b> pick anchor nodes
+                  (semantic + temporal signals) and extract K-hop neighborhoods.
+                </li>
+              </ul>
+            </div>
+          </div>
+          <svg
+            class="subgraph-flow"
+            viewBox="0 0 1164 138"
+            role="img"
+            aria-label="Full base-commit snapshot is filtered to anchor nodes, then K-hop subgraphs are extracted around them with ground-truth faulty nodes labeled from the merged PR"
+          >
+            <defs>
+              <marker
+                id="arr3"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto"
+              >
+                <path d="M0 0L10 5L0 10z" fill="#1d4ed8" />
+              </marker>
+            </defs>
+            <!-- Box 1: Full snapshot -->
+            <rect
+              x="0"
+              y="10"
+              width="282"
+              height="118"
+              rx="4"
+              fill="#fff"
+              stroke="#b7bbc0"
+              stroke-width="1.5"
+            />
+            <g stroke="#d4d8dd" stroke-width="1.2">
+              <line x1="24" y1="54" x2="58" y2="38" />
+              <line x1="58" y1="38" x2="92" y2="54" />
+              <line x1="24" y1="54" x2="50" y2="82" />
+              <line x1="50" y1="82" x2="92" y2="54" />
+              <line x1="50" y1="82" x2="84" y2="96" />
+              <line x1="92" y1="54" x2="84" y2="96" />
+              <line x1="58" y1="38" x2="50" y2="82" />
+            </g>
+            <g fill="#cbd5e1" stroke="#94a3b8" stroke-width="1">
+              <circle cx="24" cy="54" r="6" />
+              <circle cx="58" cy="38" r="6" />
+              <circle cx="92" cy="54" r="6" />
+              <circle cx="50" cy="82" r="6" />
+              <circle cx="84" cy="96" r="6" />
+              <circle cx="30" cy="94" r="5" />
+            </g>
+            <g font-family="DeckSans">
+              <text x="114" y="56" font-size="16" font-weight="bold" fill="#141619">
+                Base snapshot
+              </text>
+              <text x="114" y="78" font-size="14" fill="#4c535a">
+                Full repo graph
+              </text>
+              <text x="114" y="98" font-size="13" fill="#5c6166">
+                thousands of nodes
+              </text>
+            </g>
+            <!-- Arrow 1 -> 2 -->
+            <path
+              d="M282 69H404"
+              fill="none"
+              stroke="#1d4ed8"
+              stroke-width="2"
+              marker-end="url(#arr3)"
+            />
+            <text
+              x="345"
+              y="56"
+              font-family="DeckSans"
+              font-size="13"
+              font-weight="bold"
+              text-anchor="middle"
+              fill="#1d4ed8"
+            >
+              rank anchors
+            </text>
+            <text
+              x="345"
+              y="88"
+              font-family="DeckSans"
+              font-size="11.5"
+              text-anchor="middle"
+              fill="#5c6166"
+            >
+              semantic + temporal
+            </text>
+            <!-- Box 2: Anchor nodes -->
+            <rect
+              x="408"
+              y="10"
+              width="300"
+              height="118"
+              rx="4"
+              fill="#eef3ff"
+              stroke="#1d4ed8"
+              stroke-width="1.5"
+            />
+            <g stroke="#b8c9f5" stroke-width="1.2">
+              <line x1="432" y1="54" x2="466" y2="38" />
+              <line x1="466" y1="38" x2="500" y2="54" />
+              <line x1="432" y1="54" x2="458" y2="82" />
+              <line x1="458" y1="82" x2="500" y2="54" />
+              <line x1="458" y1="82" x2="492" y2="96" />
+              <line x1="500" y1="54" x2="492" y2="96" />
+            </g>
+            <g fill="#dbeafe" stroke="#93b4f8" stroke-width="1">
+              <circle cx="432" cy="54" r="5.5" />
+              <circle cx="500" cy="54" r="5.5" />
+              <circle cx="492" cy="96" r="5.5" />
+            </g>
+            <!-- Highlighted anchor nodes -->
+            <g fill="#1d4ed8" stroke="#fff" stroke-width="2">
+              <circle cx="466" cy="38" r="8" />
+              <circle cx="458" cy="82" r="8" />
+            </g>
+            <g font-family="DeckSans">
+              <text x="522" y="56" font-size="16" font-weight="bold" fill="#141619">
+                Anchor nodes
+              </text>
+              <text x="522" y="78" font-size="14" fill="#4c535a">
+                High-relevance seeds
+              </text>
+              <text x="522" y="98" font-size="13" fill="#1d4ed8">
+                center of each subgraph
+              </text>
+            </g>
+            <!-- Arrow 2 -> 3 -->
+            <path
+              d="M708 69H820"
+              fill="none"
+              stroke="#1d4ed8"
+              stroke-width="2"
+              marker-end="url(#arr3)"
+            />
+            <text
+              x="766"
+              y="56"
+              font-family="DeckSans"
+              font-size="13"
+              font-weight="bold"
+              text-anchor="middle"
+              fill="#1d4ed8"
+            >
+              K-hop extract
+            </text>
+            <text
+              x="766"
+              y="88"
+              font-family="DeckSans"
+              font-size="12"
+              text-anchor="middle"
+              fill="#5c6166"
+            >
+              + PR labels
+            </text>
+            <!-- Box 3: Labeled K-hop subgraph -->
+            <rect
+              x="824"
+              y="10"
+              width="340"
+              height="118"
+              rx="4"
+              fill="#fff"
+              stroke="#1d4ed8"
+              stroke-width="1.8"
+            />
+            <circle
+              cx="888"
+              cy="69"
+              r="43"
+              fill="#f8faff"
+              stroke="#1d4ed8"
+              stroke-width="1.2"
+              stroke-dasharray="4 3"
+            />
+            <g stroke="#1d4ed8" stroke-width="1.5">
+              <line x1="888" y1="69" x2="862" y2="48" />
+              <line x1="888" y1="69" x2="916" y2="52" />
+              <line x1="888" y1="69" x2="866" y2="94" />
+              <line x1="888" y1="69" x2="914" y2="92" />
+            </g>
+            <!-- Anchor center -->
+            <circle
+              cx="888"
+              cy="69"
+              r="8.5"
+              fill="#1d4ed8"
+              stroke="#fff"
+              stroke-width="2"
+            />
+            <!-- Normal neighbors -->
+            <circle cx="862" cy="48" r="6" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5" />
+            <circle cx="866" cy="94" r="6" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5" />
+            <!-- Ground-truth faulty neighbor (orange-red) -->
+            <circle cx="916" cy="52" r="7.5" fill="#d9480f" stroke="#fff" stroke-width="2" />
+            <circle cx="914" cy="92" r="6" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5" />
+            <g font-family="DeckSans">
+              <text x="948" y="54" font-size="16" font-weight="bold" fill="#141619">
+                Labeled K-hop subgraph
+              </text>
+              <text x="948" y="77" font-size="14" fill="#4c535a">
+                <tspan fill="#1d4ed8" font-weight="bold">●</tspan> anchor &amp; neighbors
+              </text>
+              <text x="948" y="99" font-size="14" fill="#4c535a">
+                <tspan fill="#d9480f" font-weight="bold">●</tspan> PR ground-truth node
+              </text>
+            </g>
+          </svg>
+          <p class="insight">
+            <b>Handoff to model training:</b> each bug is now a compact,
+            labeled K-hop subgraph — ready for GNN ranking.
+          </p>
+          <div class="foot">
+            <b>09 / 09</b>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div class="edit-status">Editing text · press E to exit</div>
+    <script src="deck.js"></script>
+  </body>
+</html>

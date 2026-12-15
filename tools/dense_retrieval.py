@@ -2,6 +2,7 @@
 import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import perf_counter
 
@@ -12,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MODELS = {"unixcoder": "microsoft/unixcoder-base", "coderankembed": "nomic-ai/CodeRankEmbed"}
 PREFIX = "Represent this query for searching relevant code: "
 KS = (1, 5, 10, 20)
+DEFAULT_BATCH = 1024
+DEFAULT_CHUNK = 8192
 
 
 class Encoder:
@@ -19,8 +22,8 @@ class Encoder:
         self.name, self.device = name, device
         self.batch_size, self.max_length = batch_size, max_length
         if name == "unixcoder":
-            from transformers import RobertaModel, RobertaTokenizer
-            self.tokenizer = RobertaTokenizer.from_pretrained(MODELS[name])
+            from transformers import RobertaModel, RobertaTokenizerFast
+            self.tokenizer = RobertaTokenizerFast.from_pretrained(MODELS[name])
             self.model = RobertaModel.from_pretrained(MODELS[name]).to(device).eval()
         else:
             from sentence_transformers import SentenceTransformer
@@ -44,35 +47,67 @@ class Encoder:
 
     @torch.inference_mode()
     def __call__(self, texts, query=False):
-        while True:
+        # Group similar lengths to limit padding, then restore the input order.
+        order = sorted(range(len(texts)), key=lambda i: len(texts[i]), reverse=True)
+        batches = []
+        offset = 0
+        while offset < len(order):
+            batch = [texts[i] for i in order[offset:offset + self.batch_size]]
             try:
-                return self._encode(texts, query)
+                batches.append(self._encode(batch, query))
+                offset += len(batch)
+                continue
             except torch.cuda.OutOfMemoryError:
-                size = min(len(texts), self.batch_size)
-                if size <= 1:
+                if len(batch) <= 1:
                     raise
-                self.batch_size = size // 2
+                self.batch_size = len(batch) // 2
             # Leave the exception handler first to release the failed forward pass.
             torch.cuda.empty_cache()
             print(f"{self.name}: CUDA memory limit, retrying with batch size {self.batch_size}", flush=True)
+        vectors = F.normalize(torch.cat(batches).float(), dim=-1)
+        if not torch.isfinite(vectors).all() or (vectors.norm(dim=1) == 0).any():
+            raise ValueError("Invalid encoder output")
+        restore = torch.tensor(order).argsort().to(vectors.device)
+        return vectors.index_select(0, restore)
 
     def _encode(self, texts, query):
         if self.name == "coderankembed":
             if query:
                 texts = [PREFIX + t for t in texts]
-            vectors = self.model.encode(texts, batch_size=self.batch_size, convert_to_tensor=True,
-                                        show_progress_bar=False, prompt="")
-        else:
-            vectors = torch.cat([self.unixcoder_batch(texts[i:i+self.batch_size])
-                                 for i in range(0, len(texts), self.batch_size)])
-        vectors = F.normalize(vectors.float(), dim=-1)
-        if not torch.isfinite(vectors).all() or (vectors.norm(dim=1) == 0).any():
-            raise ValueError("Invalid encoder output")
-        return vectors
+            return self.model.encode(texts, batch_size=self.batch_size, convert_to_tensor=True,
+                                     show_progress_bar=False, prompt="")
+        return self.unixcoder_batch(texts)
 
 
-def node_text(row):
-    return "\n".join(str(row.get(field) or "") for field in ("path", "name", "attr")).strip()
+def read_texts(nodes, idx):
+    """Read the selected Arrow rows in one call, preserving graph node order."""
+    ids = idx.tolist()
+    fields = ("path", "name", "attr")
+    if isinstance(nodes, list):
+        rows = ([nodes[i].get(key) for key in fields] for i in ids)
+    else:
+        columns = nodes[ids]
+        rows = zip(*(columns[key] for key in fields), strict=True)
+    texts = ["\n".join(str(value or "") for value in row).strip() for row in rows]
+    if len(texts) != len(ids) or not all(texts):
+        raise ValueError("Missing or empty code document in node table")
+    return texts
+
+
+def code_chunks(nodes, candidates, size):
+    """Overlap the next CPU read with the current GPU batch. Keep one chunk ahead."""
+    if not len(candidates):
+        return
+    chunks = iter(candidates.split(size))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        idx = next(chunks)
+        pending = pool.submit(read_texts, nodes, idx)
+        for following in chunks:
+            texts = pending.result()
+            pending = pool.submit(read_texts, nodes, following)
+            yield idx, texts
+            idx = following
+        yield idx, pending.result()
 
 
 def encode_queries(issues, encode):
@@ -115,8 +150,25 @@ def merge_top_k(best, ids, scores, idx):
     return scores.gather(1, order), merged.gather(1, order)
 
 
+def score_and_merge(graph, times, idx, vectors, owners, code, best, ids):
+    """Retry scoring smaller sections if the issue-by-node matrix exhausts VRAM."""
+    try:
+        scores = score_chunk(graph, times, idx, vectors, owners, code)
+        return merge_top_k(best, ids, scores, idx)
+    except torch.cuda.OutOfMemoryError:
+        if len(idx) == 1:
+            raise
+        scores = None
+    torch.cuda.empty_cache()
+    half = len(idx) // 2
+    print(f"Scoring memory limit, splitting {len(idx)} nodes", flush=True)
+    for section in (slice(None, half), slice(half, None)):
+        best, ids = score_and_merge(graph, times, idx[section], vectors, owners, code[section], best, ids)
+    return best, ids
+
+
 @torch.inference_mode()
-def rank(issues, graph, nodes, encode, chunk_size=1024):
+def rank(issues, graph, nodes, encode, chunk_size=DEFAULT_CHUNK):
     """Keep only top 20 per issue while streaming code chunks through the encoder."""
     if len(nodes) < graph.num_nodes:
         raise ValueError("Node text table does not cover the graph")
@@ -133,22 +185,28 @@ def rank(issues, graph, nodes, encode, chunk_size=1024):
     started = perf_counter()
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
-    for offset in range(0, len(candidates), chunk_size):
-        idx = candidates[offset:offset+chunk_size]
-        texts = [node_text(nodes[i]) for i in idx.tolist()]
-        if not all(texts):
-            raise ValueError("Empty code document in node table")
-        code = encode(texts)
-        scores = score_chunk(graph, times, idx, vectors, owners, code)
-        best, ids = merge_top_k(best, ids, scores, idx)
-        done = offset + len(idx)
-        if offset % (chunk_size * 25) == 0 or done == len(candidates):
+    done = encoded = 0
+    for idx, texts in code_chunks(nodes, candidates, chunk_size):
+        # Identical text can occur at different commits. Keep separate IDs and lifetimes.
+        unique = list(dict.fromkeys(texts))
+        code = encode(unique)
+        if len(unique) < len(texts):
+            positions = {text: i for i, text in enumerate(unique)}
+            inverse = torch.tensor([positions[text] for text in texts], device=device)
+            code = code.index_select(0, inverse)
+        best, ids = score_and_merge(graph, times, idx, vectors, owners, code, best, ids)
+        del code
+        done += len(idx)
+        encoded += len(unique)
+        if done == len(idx) or done == len(candidates) or done % (4 * chunk_size) == 0:
             memory = ""
             if device.type == "cuda":
                 torch.cuda.synchronize(device)
                 memory = f", peak allocated {torch.cuda.max_memory_allocated(device) / 2**30:.2f} GiB"
             speed = done / (perf_counter() - started)
-            print(f"Ranked {done}/{len(candidates)} nodes, {speed:.1f} nodes/s{memory}", flush=True)
+            batch = getattr(encode, "batch_size", None)
+            print(f"Ranked {done}/{len(candidates)} nodes, {encoded} encoded, batch limit {batch}, "
+                  f"{speed:.1f} nodes/s{memory}", flush=True)
     return [[(i, s) for i, s in zip(row, values) if s != -float("inf")]
             for row, values in zip(ids.tolist(), best.tolist())]
 
@@ -170,7 +228,7 @@ def load_inputs(root, repo):
     return graph, nodes, rewrites, anchors
 
 
-def evaluate_repo(root, repo, encoder, limit, output):
+def evaluate_repo(root, repo, encoder, limit, output, chunk_size=DEFAULT_CHUNK):
     from bugloc_data import prepare_training_data_fast
 
     graph, nodes, rewrites, anchors = load_inputs(root, repo)
@@ -178,7 +236,7 @@ def evaluate_repo(root, repo, encoder, limit, output):
     if not issues:
         raise ValueError(f"No eligible test issues in {repo}")
     issues = issues[:limit or None]
-    ranked = rank(issues, graph, nodes, encoder)
+    ranked = rank(issues, graph, nodes, encoder, chunk_size)
     metrics = []
     with output.open("w", encoding="utf8") as stream:
         for (issue_id, queries, _, _, info), matches in zip(issues, ranked):
@@ -206,7 +264,8 @@ def main():
     parser.add_argument("--dataset-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repos", nargs="+")
-    parser.add_argument("--batch-size", type=int, default=128)
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH)
+    parser.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK)
     parser.add_argument("--max-length", type=int, default=512)
     parser.add_argument("--max-issues", type=int, default=0, help="Per repository, 0 for all")
     args = parser.parse_args()
@@ -215,21 +274,26 @@ def main():
     repos = args.repos or allowed
     if len(set(repos)) != len(repos) or not set(repos) <= set(allowed):
         parser.error("Choose distinct repositories from manual_eval_9.txt")
+    if args.chunk_size < 1:
+        parser.error("Use a positive chunk size")
     if args.max_issues < 0 or args.batch_size < 1 or not 5 <= args.max_length <= 512:
         parser.error("Use nonnegative issue limit, positive batch size and 5–512 tokens")
     args.output.mkdir(parents=True, exist_ok=False)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"Loading {MODELS[args.model]} on {device}, batch size {args.batch_size}, results in {args.output}", flush=True)
+    print(f"Loading {MODELS[args.model]} on {device}, batch size {args.batch_size}, "
+          f"chunk size {args.chunk_size}, results in {args.output}", flush=True)
     encoder = Encoder(args.model, device, args.batch_size, args.max_length)
     summary = dict(model=MODELS[args.model], max_length=args.max_length, max_issues=args.max_issues,
-                   repositories={})
+                   batch_size=args.batch_size, chunk_size=args.chunk_size, repositories={})
     all_rows = []
     for repo in repos:
         print(f"Retrieving {repo}", flush=True)
-        rows = evaluate_repo(args.dataset_root, repo, encoder, args.max_issues, args.output / f"{repo}.jsonl")
+        rows = evaluate_repo(args.dataset_root, repo, encoder, args.max_issues,
+                             args.output / f"{repo}.jsonl", args.chunk_size)
         all_rows.extend(rows)
         summary["repositories"][repo] = summarize(rows)
         print(repo, summarize(rows), flush=True)
+    summary["final_batch_limit"] = encoder.batch_size
     summary["overall"] = summarize(all_rows)
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2))
     print("Overall", summary["overall"], flush=True)

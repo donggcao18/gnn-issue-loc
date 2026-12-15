@@ -59,3 +59,4 @@ configs/paths.env
 
 # Local one-off debug variants (do not commit)
 dalao_joint_train_arrange.py
+report/

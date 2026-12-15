@@ -94,12 +94,13 @@ def check_dense_inputs(dataset_root: str, repos: str):
                env={**os.environ, "PYTHONPATH": ""}, read_only=True)
 
 
-def run_dense(model, dataset_root, repos, batch_size, max_issues):
+def run_dense(model, dataset_root, repos, batch_size, max_issues, chunk_size):
     from uuid import uuid4
 
     output = f"/data/runs/dense/{model}/{uuid4().hex[:12]}"
     args = ["--model", model, "--dataset-root", dataset_root, "--output", output,
-            "--batch-size", str(batch_size), "--max-issues", str(max_issues)]
+            "--batch-size", str(batch_size), "--chunk-size", str(chunk_size),
+            "--max-issues", str(max_issues)]
     if repos:
         args.extend(["--repos", *repos.split(",")])
     env = {**os.environ, "HF_HOME": "/data/runs/dense/huggingface",
@@ -116,22 +117,22 @@ def run_dense(model, dataset_root, repos, batch_size, max_issues):
 
 @app.function(image=image, gpu=training_gpu, **resources)
 def unixcoder(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
-              batch_size: int = 128, max_issues: int = 0):
-    return run_dense("unixcoder", dataset_root, repos, batch_size, max_issues)
+              batch_size: int = 1024, max_issues: int = 0, chunk_size: int = 8192):
+    return run_dense("unixcoder", dataset_root, repos, batch_size, max_issues, chunk_size)
 
 
 @app.function(image=coderank_image, gpu=training_gpu, **resources)
 def coderankembed(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
-                  batch_size: int = 128, max_issues: int = 0):
-    return run_dense("coderankembed", dataset_root, repos, batch_size, max_issues)
+                  batch_size: int = 1024, max_issues: int = 0, chunk_size: int = 8192):
+    return run_dense("coderankembed", dataset_root, repos, batch_size, max_issues, chunk_size)
 
 
 @app.local_entrypoint()
 def dense(model: str, dataset_root: str, repos: str, result_file: str,
-          batch_size: int = 128, max_issues: int = 0):
+          batch_size: int = 1024, max_issues: int = 0, chunk_size: int = 8192):
     """Return only summary metrics and one example to the notebook."""
     jobs = {"unixcoder": unixcoder, "coderankembed": coderankembed}
-    result = jobs[model].remote(dataset_root, repos, batch_size, max_issues)
+    result = jobs[model].remote(dataset_root, repos, batch_size, max_issues, chunk_size)
     Path(result_file).write_text(json.dumps(result, indent=2), encoding="utf8")
 
 

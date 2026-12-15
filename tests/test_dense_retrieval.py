@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 import torch
 
-from tools.dense_retrieval import Encoder, PREFIX, rank, evaluate_repo, summarize
+from tools.dense_retrieval import Encoder, PREFIX, rank, evaluate_repo, summarize, score_chunk
 
 
 def encode(texts, query=False):
@@ -70,11 +70,40 @@ class DenseTest(unittest.TestCase):
         self.assertEqual(tok.pad.call_args.args[0]["input_ids"], [[0, 6, 2, 8, 2], [0, 6, 2, 9, 10, 2]])
         self.assertEqual(pooled.tolist(), [[2.], [8.5]])
 
+    def test_retry_only_failed_batch_and_restore_order(self):
+        enc = Encoder.__new__(Encoder)
+        enc.name, enc.batch_size = "unixcoder", 2
+        enc._encode = Mock(side_effect=[torch.eye(2), torch.cuda.OutOfMemoryError(),
+                                        torch.tensor([[0., -1.]]), torch.tensor([[-1., 0.]])])
+        result = enc(["a", "long", "bb", "ccc"])
+        self.assertEqual(result.tolist(), [[-1., 0.], [1., 0.], [0., -1.], [0., 1.]])
+        self.assertEqual([c.args[0] for c in enc._encode.call_args_list],
+                         [["long", "ccc"], ["bb", "a"], ["bb"], ["a"]])
+
+    def test_bulk_read_and_duplicate_node_lifetimes(self):
+        from unittest.mock import MagicMock
+        table = MagicMock()
+        table.__len__.return_value = 5
+        table.__getitem__.return_value = dict(path=[""]*3, name=["first", "second", "first"], attr=[""]*3)
+        encoder = Mock(side_effect=encode)
+        ranked = rank(self.issues, self.graph, table, encoder)
+        table.__getitem__.assert_called_once_with([0, 1, 3])
+        encoder.assert_called_with(["first", "second"])
+        self.assertEqual(ranked, [[(1, 1.), (0, 0.)], [(1, 0.), (3, -1.)]])
+
     def test_more_than_twenty_candidates(self):
         graph = SimpleNamespace(num_nodes=30, type=torch.full((30,), 3),
                                 starttimestamp=torch.zeros(30).long(), endtimestamp=torch.full((30,), 9))
         results = rank(self.issues, graph, [{"name": "first"}]*29 + [{"name": "third"}], encode, 6)
         self.assertEqual([i for i, _ in results[0]], [29, *range(19)])
+        def limited_score(graph, times, idx, *args):
+            if len(idx) > 10:
+                raise torch.cuda.OutOfMemoryError()
+            return score_chunk(graph, times, idx, *args)
+
+        with patch("tools.dense_retrieval.score_chunk", side_effect=limited_score):
+            self.assertEqual(rank(self.issues, graph, [{"name": "first"}]*29 + [{"name": "third"}],
+                                  encode, 8192), results)
 
 
 if __name__ == "__main__":

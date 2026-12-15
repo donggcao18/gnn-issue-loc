@@ -104,13 +104,13 @@ def run_dense(model, dataset_root, repos, batch_size, max_issues):
 
 @app.function(image=image, gpu=training_gpu, volumes=volumes, timeout=86400, cpu=4, memory=32768)
 def unixcoder(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
-              batch_size: int = 16, max_issues: int = 0):
+              batch_size: int = 128, max_issues: int = 0):
     run_dense("unixcoder", dataset_root, repos, batch_size, max_issues)
 
 
 @app.function(image=coderank_image, gpu=training_gpu, volumes=volumes, timeout=86400, cpu=4, memory=32768)
 def coderankembed(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
-                  batch_size: int = 16, max_issues: int = 0):
+                  batch_size: int = 128, max_issues: int = 0):
     run_dense("coderankembed", dataset_root, repos, batch_size, max_issues)
 
 

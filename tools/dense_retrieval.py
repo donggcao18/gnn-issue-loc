@@ -3,6 +3,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from time import perf_counter
 
 import torch
 import torch.nn.functional as F
@@ -43,6 +44,19 @@ class Encoder:
 
     @torch.inference_mode()
     def __call__(self, texts, query=False):
+        while True:
+            try:
+                return self._encode(texts, query)
+            except torch.cuda.OutOfMemoryError:
+                size = min(len(texts), self.batch_size)
+                if size <= 1:
+                    raise
+                self.batch_size = size // 2
+            # Leave the exception handler first to release the failed forward pass.
+            torch.cuda.empty_cache()
+            print(f"{self.name}: CUDA memory limit, retrying with batch size {self.batch_size}", flush=True)
+
+    def _encode(self, texts, query):
         if self.name == "coderankembed":
             if query:
                 texts = [PREFIX + t for t in texts]
@@ -87,6 +101,9 @@ def rank(issues, graph, nodes, encode, chunk_size=1024):
     best = torch.empty((len(issues), 0), device=device)
     ids = best.long()
     print(f"{len(issues)} issues, {len(candidates)} distinct candidate nodes", flush=True)
+    started = perf_counter()
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     for offset in range(0, len(candidates), chunk_size):
         idx = candidates[offset:offset+chunk_size]
         texts = [node_text(nodes[i]) for i in idx.tolist()]
@@ -103,8 +120,14 @@ def rank(issues, graph, nodes, encode, chunk_size=1024):
         # Stable ordering breaks equal scores by ascending global node ID.
         order = scores.argsort(dim=1, descending=True, stable=True)[:, :max(KS)]
         best, ids = scores.gather(1, order), merged.gather(1, order)
-        if offset % (chunk_size * 25) == 0:
-            print(f"Encoded {offset + len(idx)}/{len(candidates)} nodes", flush=True)
+        done = offset + len(idx)
+        if offset % (chunk_size * 25) == 0 or done == len(candidates):
+            memory = ""
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+                memory = f", peak allocated {torch.cuda.max_memory_allocated(device) / 2**30:.2f} GiB"
+            speed = done / (perf_counter() - started)
+            print(f"Ranked {done}/{len(candidates)} nodes, {speed:.1f} nodes/s{memory}", flush=True)
     return [[(i, s) for i, s in zip(row, values) if s != -float("inf")]
             for row, values in zip(ids.tolist(), best.tolist())]
 
@@ -151,7 +174,7 @@ def main():
     parser.add_argument("--dataset-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repos", nargs="+")
-    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--max-length", type=int, default=512)
     parser.add_argument("--max-issues", type=int, default=0, help="Per repository, 0 for all")
     args = parser.parse_args()
@@ -164,7 +187,7 @@ def main():
         parser.error("Use nonnegative issue limit, positive batch size and 5–512 tokens")
     args.output.mkdir(parents=True, exist_ok=False)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"Loading {MODELS[args.model]} on {device}, results in {args.output}", flush=True)
+    print(f"Loading {MODELS[args.model]} on {device}, batch size {args.batch_size}, results in {args.output}", flush=True)
     encoder = Encoder(args.model, device, args.batch_size, args.max_length)
     summary = dict(model=MODELS[args.model], max_length=args.max_length, max_issues=args.max_issues,
                    repositories={})

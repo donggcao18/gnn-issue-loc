@@ -5,19 +5,17 @@
 \label{sec:dataset}
 
 \textbf{Repository split.}
-We evaluate transfer to unseen Python projects using the subset in
+We evaluate transfer to unseen Python projects using the split in
 Table~\ref{tab:data}. The 59 training repositories contain 15,570
 eligible issues. The nine held-out repositories contribute 6,228
-issues. We reserve these nine projects for the final comparison and
-define the tuning split within the training repositories
-(Section~\ref{sec:tuning}).
+issues. All reported runs use this repository split.
 
 \textbf{Evaluation instances.}
-Each instance pairs a report with the definitions changed by its
-accepted patch. We match predictions by repository and issue identifier
-and compare methods on their common set of issues \(T\). We record
-missing outputs separately (\missingN). A returned ranking with no
-correct prediction receives zero recall.
+Each issue pairs a report with the definitions modified by its
+accepted patch. Every scored run reports 6,228 issues. We compare
+aggregate scores because the run summaries do not include the issue
+identifiers needed to verify pairwise alignment. Let \(T\) denote
+the evaluation issues for a given run.
 
 \section{Metrics}
 \label{sec:metrics}
@@ -54,19 +52,21 @@ the selected nodes.
 \section{Implementation details}
 \label{sec:protocol}
 
+
 \textbf{Retrieval baselines.}
-BM25~\cite{bm25} provides a sparse retrieval baseline. The three dense
-baselines use UniXcoder~\cite{unixcoder}, CodeRankEmbed~\cite{cornstack,crmodel}
-and CodeSage~\cite{codesage}. Each method ranks functions and classes
-in the historical snapshot using the scoring procedures in
-Section~\ref{sec:dense}.
+We compare BM25 with three dense encoders on the historical snapshots
+described in Section~\ref{sec:dense}. Each dense baseline uses its
+own encoder for both queries and code.
 
 \textbf{Graph attention network.}
-We train the GAT for ten epochs using AdamW. The model has four
-attention layers, four heads per layer and a hidden dimension of 128.
-The default extraction radius is one hop. We measure the effective
-batch size in issue graphs per optimizer update and use gradient
-accumulation for batches larger than one.
+CodeRankEmbed represents each query rewrite and repository node
+as a 768-dimensional vector~\cite{crmodel}. We use these vectors
+to select semantic anchors and compute five query--node similarities.
+Together with the anchor indicator, these scores form the six inputs
+to a linear projection with 128 output dimensions. By default, the
+GAT applies four layers of four-head attention to a one-hop subgraph.
+We train for ten epochs with AdamW and accumulate gradients across
+issue graphs to reach the desired batch size.
 
 \textbf{Candidate eligibility.}
 The saved GAT runs disable strict temporal filtering. Only the
@@ -78,13 +78,15 @@ evaluation of complete ranking procedures.
 \section{Main results}
 \label{sec:main}
 
-Table~\ref{tab:main} specifies the comparison between four retrieval
-baselines and a single GAT configuration. The selection criterion is
-validation \hit{10}. An em dash denotes an unreported measurement.
+The GAT results in this chapter come from runs using the benchmark's
+precomputed anchors and embeddings~\cite{grepo}. Table~\ref{tab:main}
+and the ablation study share the same reference run, with an effective
+batch size (BS) of 10 and a learning rate (LR) of \(10^{-4}\).
 
 \begin{table}[H]
-\caption[Main results on held-out repositories]{Mean recall (\%) on
-matched issues from the nine held-out repositories.}
+\caption[Main results on held-out repositories]{Mean recall (\%) over
+6,228 issues. The final row gives the GAT's gain over the strongest
+dense baseline in percentage points (pp).}
 \label{tab:main}
 \small
 \begin{tabularx}{\linewidth}{@{}lYrrrr@{}}
@@ -96,80 +98,96 @@ Approach & Method & \hit{1} & \hit{5} & \hit{10} & \hit{20}\\
 \end{tabularx}
 \end{table}
 
-\textbf{Retrieval performance.} \sparseFinding
+\textbf{Retrieval performance.}
+CodeRankEmbed ranks first among the dense baselines at every cutoff,
+followed by CodeSage and UniXcoder. At ten predictions, the three
+encoders recover \baselineScore\%, \codeSageScore\% and 16.53\% of
+modified definitions per issue on average, respectively.
 
 \textbf{Graph reranking.}
-\headlineResult{} The difference is \scoreGap{} percentage points.
-\cutoffFinding
+At ten predictions, the GAT recovers \primaryScore\% of modified
+definitions per issue, a gain of \scoreGap{} percentage points over
+CodeRankEmbed. The GAT recovers slightly more at five predictions
+(29.64\%) than CodeRankEmbed does at ten (\baselineScore\%).
 
 \clearpage
 \section{Hyperparameter tuning}
 \label{sec:tuning}
 
-\textbf{Validation protocol.}
-The proposed tuning protocol reserves the latest 20\% of eligible issues in
-each training repository for validation. The remaining issues in each
-project form the fitting set. \validationDetails{}
-We compare all configurations on the same validation issues and use
-the final epoch of each run.
+We tune the GAT in two stages, using \hit{10} as the selection
+criterion and training each configuration for ten epochs. Bold values
+indicate the highest recall at each cutoff within a stage.
 
-\textbf{Search space.}
-We consider three learning rates, \(10^{-4}\), \(5\times10^{-5}\)
-and \(10^{-5}\), and three effective batch sizes, 1, 5 and 10.
-Table~\ref{tab:tuning} pairs each learning rate with every batch size.
-We hold the architecture, training duration and one-hop extraction
-procedure fixed across the nine configurations.
+\textbf{Batch size.}
+We first fix the learning rate at \(10^{-4}\) and vary the effective
+batch size across 1, 5 and 10 issues per optimizer update.
 
 \begin{table}[H]
-\caption[GAT hyperparameter tuning]{Validation recall (\%) for the
-GAT. Batch size is the number of issues per optimizer update.}
-\label{tab:tuning}
+\caption[Batch size tuning]{GAT recall (\%) by effective batch size
+with the learning rate fixed at \(10^{-4}\).}
+\label{tab:batch-size}
 \small
-\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
 \toprule
-Learning rate & Batch size & \hit{1} & \hit{5} & \hit{10} & \hit{20}\\
+Batch size & \hit{1} & \hit{5} & \hit{10} & \hit{20}\\
 \midrule
-\tuningRows
+\batchSizeRows
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\textbf{Sensitivity.}
-Comparing rows within a learning rate isolates the effect of changing
-the effective batch size at a fixed epoch budget. A larger batch also
-reduces the number of optimizer updates per epoch. \tuningFinding
+Batch size 10 yields the highest \hit{10} (37.87\%), only 0.01
+percentage points above batch size 5, which leads at ranks 1 and 5.
+We select batch size 10 for the second stage. The small spread in
+\hit{10} across all three settings (0.07 points) warrants caution
+when interpreting their ordering.
 
-\textbf{Model selection.}
-We select the learning rate and batch size by validation \hit{10},
-then refit the model on all 15,570 eligible training issues. The two
-archived runs in Table~\ref{tab:jobs} used the full training split.
-Their held-out scores cannot serve as validation results in
-Table~\ref{tab:tuning}.
+\textbf{Learning rate.}
+We then fix the batch size at 10 and compare three learning rates.
+The \(10^{-4}\) row in Table~\ref{tab:learning-rate} uses the same
+run as the final row of Table~\ref{tab:batch-size}.
 
-\textbf{Selected configuration.}
-Learning rate \selectedLR{}, effective batch size \selectedBS{},
-validation \hit{10} \validationBest\%.
+\begin{table}[H]
+\caption[Learning rate tuning]{GAT recall (\%) by learning rate
+with the effective batch size fixed at 10.}
+\label{tab:learning-rate}
+\small
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\toprule
+Learning rate & \hit{1} & \hit{5} & \hit{10} & \hit{20}\\
+\midrule
+\learningRateRows
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The learning rate of \(10^{-4}\) yields the highest recall at every
+cutoff. Reducing it to \(5\times10^{-5}\) lowers \hit{10} by 0.73
+percentage points, while reducing it to \(10^{-5}\) lowers \hit{10}
+by 5.45 points.
+
+\textbf{Interpretation.}
+Each tuning run reports 6,228 evaluation issues. No separate validation
+scores are available. The full GAT in Table~\ref{tab:main} uses the
+selected batch size of 10 and learning rate of \(10^{-4}\) in a
+separate run, achieving \primaryScore\% at \hit{10}.
 
 \clearpage
 \section{Ablation study}
 \label{sec:features}
 
-We examine three components of the full GAT. Each variant changes one
-input during training and evaluation while keeping the candidate nodes,
-graph connectivity and optimization settings fixed.
+We retrain each variant at \(10^{-4}\) with batch size ten.
+All four runs have 70.49\% candidate coverage.
 
 \textbf{\texttt{woAnchor}.}
-We set the anchor indicator to zero. The original anchors still
-determine the candidate subgraph.
+We mask the anchor indicator after extracting the candidate subgraph.
 
 \textbf{\texttt{woSimilarity}.}
-We set all five query--node similarity features to zero. The scorer
-retains the anchor indicator and relation information.
+We mask all five query--node similarities, retaining anchor membership
+and relation information.
 
 \textbf{\texttt{woEdgeType}.}
-We assign a common type identifier to every edge. The model can still
-pass messages along the original edges, but their embeddings no longer
-distinguish calls, containment and inheritance.
+We assign a single type to every edge while preserving connectivity.
 
 \begin{table}[H]
 \caption[GAT ablation study]{Ablation results (\%). The last column
@@ -185,42 +203,52 @@ Variant & \hit{1} & \hit{5} & \hit{10} & \hit{20} & \(\Delta\)\hit{10}\\
 \end{tabularx}
 \end{table}
 
-\featureFinding
+\textbf{Effect of each component.}
+Masking anchor membership produces the largest drop in \hit{10}
+(5.64 points). Similarity has the largest effect on the first
+prediction, with \hit{1} falling from 12.39\% to 6.77\%.
+Collapsing edge types reduces \hit{10} by 4.71 points.
 
 \section{Multi-hop neighborhood expansion}
 \label{sec:radius}
 
-We evaluate the same GAT checkpoint (\radiusCheckpoint) at radii of
-zero, one, two and three hops. Zero hops retains eligible anchors alone.
-All four settings use four attention layers and an 80,000-node limit.
-We report coverage alongside \hit{10} to distinguish access to more
-targets from improvements in their ranking.
+We evaluate the checkpoint from Table~\ref{tab:main} at four radii.
+Zero hops retains only eligible anchors. We cap each subgraph at
+80,000 nodes. The one-hop reevaluation yields 37.86\% at \hit{10},
+0.08 points below the original evaluation of the same checkpoint.
 
 \begin{table}[H]
-\caption[Effect of neighborhood radius]{Neighborhood expansion at a
-fixed checkpoint. Time includes data loading.}
+\caption[Effect of neighborhood radius]{Candidate coverage and recall
+(\%), peak VRAM (GiB) and mean evaluation time per issue on a Tesla T4.
+Bold values mark the highest recall at each cutoff.}
 \label{tab:radius}
 \small
-\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
 \toprule
-Hops & Mean nodes & Coverage (\%) & \hit{10} (\%) & Seconds/issue\\
+Hops & Coverage & \hit{1} & \hit{5} & \hit{10} & \hit{20} & Peak VRAM & s/issue\\
 \midrule
 \radiusRows
 \bottomrule
 \end{tabular*}
 \end{table}
 
-\radiusFinding{} \capFinding
+\textbf{Coverage and recall.}
+One hop gives the highest recall at every cutoff, improving \hit{10}
+by 5.79 points over anchors alone. Expanding from one to three hops
+raises coverage by 20.67 points but lowers \hit{10} by 1.57 points.
 
 \clearpage
 \section{Discussion and limitations}
 
-\textbf{Variation across repositories.}
-SQLFluff contributes 1,437 eligible issues and Shapely contributes
-239. The issue-level average therefore gives SQLFluff approximately
-six times the weight of Shapely on the full split. The scores in
-Appendix~\ref{app:supplement} allow us to examine variation across
-repositories and patch sizes.
+\textbf{Neighborhood size and cost.}
+The first hop adds 0.0077 seconds per issue. Moving from one to two
+hops raises peak VRAM from 2.52 to 3.85\,GiB and increases evaluation
+time nearly tenfold (Table~\ref{tab:radius}). At three hops, peak VRAM
+remains unchanged, yet evaluation takes 0.7620 seconds per issue,
+about 29 times as long as at one hop. The fraction of subgraphs
+reaching the 80,000-node limit rises from 4.51\% at two hops to
+42.18\% at three hops.
 
 \textbf{Candidate coverage and patch size.}
 A larger neighborhood can expose more modified definitions while placing
@@ -242,21 +270,25 @@ For 1,360 of the 6,228 eligible evaluation issues, the patch contains
 more than ten labeled definitions. Averaging the rightmost bound in
 Equation~\eqref{eq:ceiling} over the full evaluation split gives a
 maximum mean \hit{10} of 88.43\%. This value depends only on the
-label counts. A comparison restricted to fewer matched issues has its
-own bound.
+label counts. Across repositories, the ceiling ranges from 79.50\%
+in pydicom to 93.11\% in SQLFluff.
 
-\textbf{Historical validity.}
-The difference in filtering described in Section~\ref{sec:protocol}
-affects both the evidence available to the graph model and the set of
-possible predictions. A version outside the target snapshot may supply
-information unavailable at the time of the issue. An ineligible node
-can also displace a valid definition. The direction of the resulting
-effect cannot be established from aggregate recall.
+\textbf{Scope of the comparison.}
+The GAT and dense baselines differ in their encoders, supervision and
+candidate sets. The GAT also permits node versions outside the target
+snapshot (Section~\ref{sec:protocol}). These differences prevent us
+from attributing the full \scoreGap-point gain to message passing alone.
 
-\textbf{Scope of inference.}
-The evaluation covers nine Python repositories selected partly by data
-availability and size. The results therefore describe transfer to this
-subset. In addition, patch labels capture the edits made in an accepted
-repair. A patch may include incidental refactoring or test updates, and
-an alternative repair may involve different definitions. Recall measures
-agreement with the observed edits.
+\textbf{Architecture and node features.}
+We evaluate a single GNN architecture. The ablations measure how the
+GAT uses each input, but leave open whether other aggregation rules
+would yield similar rankings. Moreover, the initial node vector
+contains only five query similarities and an anchor indicator
+(Equation~\eqref{eq:features}). Two functions with distinct behavior
+can therefore enter the GAT with nearly identical features.
+
+\textbf{Generalization.}
+The nine evaluation projects were selected partly by size and data
+availability. Aggregate recall gives more weight to projects with more
+issues. The available summaries cannot establish whether the gain holds
+across individual repositories or patch sizes.

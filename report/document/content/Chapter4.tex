@@ -14,6 +14,8 @@ region (Figure~\ref{fig:pipeline}).
   {Show the issue and its rewrites above two branches. The first scores
    the full snapshot using BM25 or cosine similarity. The second expands lexical
    and semantic anchors, builds node features and applies a GAT.
+   Show 768-dimensional CodeRankEmbed vectors for queries and nodes
+   feeding the semantic search and the five similarity features.
    Both branches return ranked node identifiers.}
 \caption[Direct retrieval and graph reranking]{The two ranking procedures
 use the same issue reports. Direct retrieval scores the historical
@@ -52,13 +54,13 @@ function or class. The path distinguishes definitions with the same
 name in different modules.
 
 \textbf{Sparse retrieval.}
-BM25~\cite{bm25} scores matches between query terms and document
+The BM25 baseline~\cite{bm25} scores matches between query terms and document
 tokens. It gives more weight to rare terms and accounts for document
 length, making an uncommon identifier a useful retrieval cue.
 
 \textbf{Dense retrieval.}
-For each of UniXcoder~\cite{unixcoder}, CodeRankEmbed~\cite{cornstack,crmodel}
-and CodeSage~\cite{codesage}, the same encoder represents queries and
+We evaluate UniXcoder~\cite{unixcoder}, CodeRankEmbed~\cite{cornstack,crmodel}
+and CodeSage~\cite{codesage}. Each encoder represents queries and
 documents in a shared vector space.
 Let \(\widehat{u}_j\) and \(\widehat{z}_v\) be the unit-normalized
 embeddings of rewrite \(q_j\) and definition \(v\). We compute the
@@ -83,9 +85,9 @@ depends only on the query and the corresponding code document.
 \section{Anchor selection}
 \label{sec:anchors}
 
-We use two sets of precomputed anchors as starting points for graph
-search~\cite{grepo}. Both are derived from the report. Our experiments
-use no additional anchors from a model of commit history.
+We derive two sets of anchors from each issue report~\cite{grepo}.
+Lexical anchors capture explicit references to code, while semantic
+anchors capture matches to the reported behavior.
 
 \textbf{Lexical anchors.}
 An explicit reference to a function or file provides a starting point
@@ -96,13 +98,12 @@ to three candidates per lookup. We take the union of these matches
 to obtain the lexical anchor set \(A_e\).
 
 \textbf{Semantic anchors.}
-When the report describes a symptom without naming the code, the
-inferred queries provide a second way to locate relevant definitions.
-The precomputed search uses Qwen3-Embedding-8B~\cite{qwen} to encode
-the queries and repository nodes. For each rewrite, it returns the
-fifteen nearest nodes in the snapshot by Euclidean distance. We map
-snapshot positions to repository node identifiers where necessary
-and merge duplicate matches to obtain \(A_i\).
+We use a frozen CodeRankEmbed encoder to map each query rewrite and
+repository node to a 768-dimensional vector~\cite{cornstack,crmodel}.
+We prepend the code search instruction
+to each query and normalize both query and node vectors to unit length.
+For each rewrite, we select the fifteen nearest nodes in the snapshot
+by Euclidean distance. Their union forms the semantic anchor set \(A_i\).
 
 \textbf{Role of retrieval.}
 In the retrieval baselines, similarity scores determine the final ordering.
@@ -142,11 +143,10 @@ We vary the radius independently of model depth in
 Section~\ref{sec:radius}.
 
 \textbf{Query--node similarity.}
-We use the precomputed 4,096-dimensional Qwen3 embeddings \(z_v\)
-for node \(v\) and \(u_j\) for rewrite \(q_j\). Their inner product
-\(s_j(v)=z_v^\top u_j\) measures the match to that rewrite. We compute
-these products directly from the stored vectors. Their magnitudes
-therefore depend on the vector norms.
+We reuse the CodeRankEmbed vectors \(z_v,u_j\in\mathbb{R}^{768}\)
+for node \(v\) and rewrite \(q_j\), respectively. Since both vectors
+have unit length, their inner product \(s_j(v)=z_v^\top u_j\) equals
+their cosine similarity. We retain one score per rewrite.
 
 \textbf{Anchor indicator.}
 We append a binary feature to distinguish an initial match from a node

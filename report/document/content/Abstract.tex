@@ -1,18 +1,20 @@
 \chapter*{Abstract}
 \markboth{Abstract}{}
-Repository-level bug localization aims to identify the code entities
-that require modification to resolve a reported defect. We investigate
-whether graph-based reranking improves function- and class-level
-localization on Python repositories excluded from supervised training.
-We partition 68 Python repositories from the GREPO benchmark into
-59 training repositories with 15,570 issues and nine evaluation
-repositories with 6,228 issues. Our evaluation compares a graph attention
-network with BM25 and three dense retrieval baselines, UniXcoder,
-CodeRankEmbed and CodeSage. We measure the fraction
-of modified definitions recovered among the first ten predictions for
-each issue. \headlineResult{} \abstractFinding{}
-The analysis distinguishes the availability of modified definitions in
-the candidate graph from their positions in the final ranking.
+Repository-level bug localization ranks code entities by their relevance
+to a reported defect. We investigate whether graph reranking improves
+function- and class-level localization on Python repositories excluded
+from supervised training. Using the GREPO benchmark, we train a graph
+attention network (GAT) on 15,570 issues from 59 repositories and
+evaluate it on 6,228 issues from nine other repositories. Within ten
+predictions, the full GAT recovers \primaryScore\% of modified
+definitions per issue on average, compared with \baselineScore\% for
+CodeRankEmbed, \codeSageScore\% for CodeSage and 16.53\% for UniXcoder.
+Removing the anchor indicator
+reduces the GAT's score by 5.64 percentage points. In a separate
+evaluation with a fixed checkpoint, one-hop neighborhoods yield the
+highest recall at all four cutoffs. Expanding to three hops increases
+candidate coverage but reduces recall and raises evaluation time
+from 25.9 to 762.0 ms per issue.
 
 \bigskip
 \noindent\textbf{Keywords}\quad Bug localization, code retrieval,

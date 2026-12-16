@@ -93,8 +93,7 @@ determines which parts of that code are relevant. For direct retrieval,
 we compare query rewrites with each definition in \(V_q\). For graph
 reranking, we start from issue-specific nodes called \emph{anchors}
 and score candidates in their neighborhoods. Chapter~\ref{ch:method}
-describes both procedures. Appendix~\ref{sec:graph-details} gives
-additional details on graph construction.
+describes both procedures.
 
 \clearpage
 \section{Repository-disjoint split}
@@ -105,7 +104,6 @@ repositories~\cite{grepo}. We start from a pool of 79 repositories after
 the initial SWE-bench exclusions. Four projects lack the required
 embeddings in the available data, and seven further projects are excluded
 on the basis of size. The resulting subset contains 68 repositories.
-Appendix~\ref{app:repro} lists the partitions and exclusions.
 
 We partition the data by repository to evaluate transfer to unseen
 projects. We train on 59 repositories and reserve the remaining nine

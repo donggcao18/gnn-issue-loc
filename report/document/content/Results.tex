@@ -1,104 +1,54 @@
-% All results and prose placeholders. Replace each \slot{...} with its value
-% or sentence. Replace table dashes with percentages without the percent sign.
-% Use matched (repository, issue ID) pairs for all headline comparisons.
+% Source: report/document/result.csv. Convert fractions to percentages.
+% The CSV stores Hit@1, Hit@10, Hit@20, Hit@5. Tables use increasing K.
+% A dash denotes an unavailable measurement. Never substitute zero.
 \newcommand{\pending}{\textcolor{ink!62}{\textemdash}}
-\newcommand{\slot}[1]{\textcolor{teal}{\textsf{\small[#1]}}}
-\newcommand{\matchedN}{\slot{issue count}}
-\newcommand{\missingN}{\slot{missing records by method}}
-\newcommand{\primaryGAT}{GAT}
-\newcommand{\baselineName}{\slot{retrieval baseline}}
-% Replace \pending with the numeric Hit@10 for the selected GAT.
-\newcommand{\gatTen}{\pending}
-\newcommand{\primaryScore}{\ifx\gatTen\emptyScore\slot{GAT score}\else\gatTen\fi}
-\newcommand{\emptyScore}{\pending}
-\newcommand{\baselineScore}{\slot{baseline score}}
-\newcommand{\scoreGap}{\slot{signed difference}}
-\newcommand{\headlineResult}{%
-  On \matchedN{} matched issues, \primaryGAT{} achieved \primaryScore\%
-  mean \hit{10}, compared with \baselineScore\% for \baselineName.}
-\newcommand{\introResult}{\slot{Main finding on held-out repositories.}}
-\newcommand{\abstractFinding}{\slot{Principal finding from the ablation or radius study.}}
-\newcommand{\cutoffFinding}{\slot{Relative performance across cutoffs or repositories.}}
-\newcommand{\conclusionFinding}{\slot{Interpretation of the performance gap and the strongest supporting result.}}
 
-% Main table. Scores on the held-out issues only. One selected GAT.
-% Set \gatTen above for both the headline and main Hit@10 cell.
-% Use \baselineScore in the comparator's Hit@10 cell after filling its value.
+% Full model reference: gat_manual_20261216_041353_9a2792 (ablation=full).
+% The tuning run and radius evaluation are separate measurements.
+\newcommand{\primaryScore}{37.94}
+\newcommand{\baselineScore}{29.51}
+\newcommand{\codeSageScore}{24.90}
+\newcommand{\scoreGap}{8.43}
+\newcommand{\fullScores}{\textbf{12.39} & \textbf{29.64} & \textbf{\primaryScore} & \textbf{45.89}}
+
 \newcommand{\mainRows}{%
-Sparse & BM25 & \pending & \pending & \pending & \pending\\
+Sparse & BM25 & 2.21 & 9.38 & 10.20 & 11.97\\
 \midrule
-Dense & UniXcoder & \pending & \pending & \pending & \pending\\
-      & CodeRankEmbed & \pending & \pending & \pending & \pending\\
-      & CodeSage & \pending & \pending & \pending & \pending\\
+Dense & UniXcoder & 3.83 & 11.10 & 16.53 & 23.51\\
+ & CodeRankEmbed & 10.14 & 23.12 & \baselineScore & 36.88\\
+ & CodeSage & 5.99 & 17.78 & \codeSageScore & 32.90\\
 \midrule
-Graph & GAT & \pending & \pending & \gatTen & \pending\\
+Graph & GAT (BS 10, LR \(10^{-4}\)) & \fullScores\\
+\midrule
+\multicolumn{2}{@{}l}{GAT \( - \) CodeRankEmbed (pp)}
+  & \(+2.25\) & \(+6.52\) & \(+\scoreGap\) & \(+9.01\)\\
 }
-\newcommand{\sparseFinding}{\slot{BM25 versus the strongest dense baseline at rank ten.}}
-\newcommand{\bmDetails}{\slot{BM25 tokenizer, rewrite aggregation, \(k_1\) and \(b\).}}
-\newcommand{\sageDetails}{\slot{CodeSage checkpoint and pooling.}}
 
-% Tuning uses validation data from the training repositories only.
-\newcommand{\validationDetails}{\slot{Ordering key and validation issue count.}}
-\newcommand{\selectedLR}{\slot{learning rate}}
-\newcommand{\selectedBS}{\slot{batch size}}
-\newcommand{\validationBest}{\slot{validation score}}
-\newcommand{\tuningRows}{%
-\(10^{-4}\) & 1  & \pending & \pending & \pending & \pending\\
-            & 5  & \pending & \pending & \pending & \pending\\
-            & 10 & \pending & \pending & \pending & \pending\\
-\midrule
-\(5\times10^{-5}\) & 1  & \pending & \pending & \pending & \pending\\
-                   & 5  & \pending & \pending & \pending & \pending\\
-                   & 10 & \pending & \pending & \pending & \pending\\
-\midrule
-\(10^{-5}\) & 1  & \pending & \pending & \pending & \pending\\
-            & 5  & \pending & \pending & \pending & \pending\\
-            & 10 & \pending & \pending & \pending & \pending\\
+% Both stages use tuning run 596427 at BS 10 and LR 1e-4.
+\newcommand{\batchSizeRows}{%
+1 & 12.20 & 29.48 & 37.60 & 45.46\\
+5 & 12.29 & \textbf{29.72} & 37.66 & 45.55\\
+10 & \textbf{12.38} & 29.55 & \textbf{37.87} & \textbf{45.83}\\
 }
-\newcommand{\tuningFinding}{\slot{Effect of learning rate at a fixed batch size and of batch size at a fixed learning rate.}}
 
-% E7. Last column = variant Hit@10 minus full GAT Hit@10 (percentage points).
-% Share the main score only if the evaluation issues and checkpoint match.
+\newcommand{\learningRateRows}{%
+\(10^{-4}\) & \textbf{12.38} & \textbf{29.55} & \textbf{37.87} & \textbf{45.83}\\
+\(5\times10^{-5}\) & 11.94 & 28.84 & 37.14 & 45.48\\
+\(10^{-5}\) & 7.80 & 22.99 & 32.42 & 42.73\\
+}
+
+% Full GAT and E7 variants, followed by the signed Hit@10 difference in pp.
 \newcommand{\ablationRows}{%
-Full GAT & \pending & \pending & \pending & \pending & Ref.\\
-\texttt{woAnchor} & \pending & \pending & \pending & \pending & \pending\\
-\texttt{woSimilarity} & \pending & \pending & \pending & \pending & \pending\\
-\texttt{woEdgeType} & \pending & \pending & \pending & \pending & \pending\\
+Full GAT & \fullScores & Ref.\\
+\texttt{woAnchor} & 10.14 & 25.02 & 32.30 & 39.45 & \(-5.64\)\\
+\texttt{woSimilarity} & 6.77 & 23.27 & 33.38 & 43.17 & \(-4.56\)\\
+\texttt{woEdgeType} & 8.53 & 24.26 & 33.23 & 42.37 & \(-4.71\)\\
 }
-\newcommand{\featureFinding}{\slot{Signed changes in Hit@10 for the three ablations.}}
 
-% E9. Radius, mean nodes, coverage (%), Hit@10 (%) and seconds per issue.
-\newcommand{\radiusCheckpoint}{\slot{checkpoint ID}}
+% E9 fixed checkpoint: hops, coverage, recall, peak_vram_gib, seconds_per_issue.
 \newcommand{\radiusRows}{%
-0 & \pending & \pending & \pending & \pending\\
-1 & \pending & \pending & \pending & \pending\\
-2 & \pending & \pending & \pending & \pending\\
-3 & \pending & \pending & \pending & \pending\\
+0 & 48.81 & 6.84 & 23.30 & 32.07 & 40.99 & 0.2083 & 0.0182\\
+1 & 70.49 & \textbf{12.57} & \textbf{29.72} & \textbf{37.86} & \textbf{45.85} & 2.5242 & 0.0259\\
+2 & 85.76 & 11.58 & 28.54 & 36.60 & 44.29 & 3.8547 & 0.2501\\
+3 & 91.16 & 11.13 & 27.73 & 36.29 & 43.93 & 3.8547 & 0.7620\\
 }
-\newcommand{\radiusFinding}{\slot{Changes in coverage, Hit@10 and evaluation time with radius.}}
-\newcommand{\capFinding}{\slot{Fraction of issues reaching the node limit at each radius.}}
-
-% Supplementary tables. Counts describe the full eligible evaluation set.
-% Repository, eligible issues, BM25, UniXcoder, CodeRankEmbed, CodeSage, GAT.
-\newcommand{\repoRows}{%
-DVC & 1,102 & \pending & \pending & \pending & \pending & \pending\\
-GeoPandas & 578 & \pending & \pending & \pending & \pending & \pending\\
-Streamlink & 820 & \pending & \pending & \pending & \pending & \pending\\
-NetworkX & 980 & \pending & \pending & \pending & \pending & \pending\\
-pydicom & 276 & \pending & \pending & \pending & \pending & \pending\\
-SQLFluff & 1,437 & \pending & \pending & \pending & \pending & \pending\\
-Poetry & 460 & \pending & \pending & \pending & \pending & \pending\\
-urllib3 & 336 & \pending & \pending & \pending & \pending & \pending\\
-Shapely & 239 & \pending & \pending & \pending & \pending & \pending\\
-}
-
-% Label count, eligible issues, coverage, baseline Hit@10, GAT Hit@10.
-\newcommand{\complexityRows}{%
-1 & 1,435 & \pending & \pending & \pending\\
-2--3 & 1,672 & \pending & \pending & \pending\\
-4--5 & 841 & \pending & \pending & \pending\\
-6 or more & 2,280 & \pending & \pending & \pending\\
-}
-\newcommand{\resourceFinding}{\slot{Hardware, training time, encoding time and peak GPU memory per method.}}
-\newcommand{\caseFinding}{\slot{Candidate membership and ranks of the three modified definitions.}}
-\newcommand{\encoderDetails}{\slot{Encoder revisions, token limits and inference batch sizes.}}

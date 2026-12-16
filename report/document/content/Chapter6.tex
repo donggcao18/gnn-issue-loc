@@ -1,15 +1,33 @@
-\chapter{Conclusion}
+\chapter{Conclusion and Future Work}
 \label{ch:conclusion}
 
-We studied function- and class-level bug localization on nine Python
-repositories excluded from supervised training. Using a repository-disjoint
-subset of GREPO, we compared sparse and dense retrieval over historical snapshots
-with graph attention over issue-specific candidate neighborhoods.
-\headlineResult{} The resulting difference was \scoreGap{} percentage
-points. \conclusionFinding{}
-The distribution of patch sizes also limits attainable recall. Even a
-perfect ranking can recover at most 88.43\% of modified definitions on
-average within ten predictions across the full evaluation split. To
-measure the contribution of message passing more directly, future work
-should apply a common snapshot filter and compare graph attention with
-independent node scoring on identical candidate sets.
+On nine Python repositories excluded from supervised training, the
+full GAT achieves \primaryScore\% mean \hit{10}, compared with
+\baselineScore\% for CodeRankEmbed, \codeSageScore\% for CodeSage
+and 16.53\% for UniXcoder.
+The \scoreGap{} percentage point advantage over CodeRankEmbed
+describes the complete graph pipeline.
+
+The ablations show that the most influential feature depends on the
+inspection budget. Query--node similarity has the largest effect on
+the first prediction, while anchor membership has the largest effect
+at rank ten. The neighborhood study also shows a limit to the value
+of expanding the search. One hop yields higher recall than two or
+three hops, despite lower candidate coverage.
+
+\textbf{GNN architectures.}
+Future work could compare the GAT with a GCN~\cite{gcn} and
+GraphSAGE~\cite{graphsage} on the same one-hop subgraphs. To isolate
+the effect of neighborhood aggregation, we would hold node features
+and the ranking objective fixed and use a single edge type for all
+three models. A feedforward network that scores each node independently
+would provide a baseline for measuring the benefit of message passing.
+
+\textbf{Augmented node representations.}
+We could augment each node with a learned projection of its
+768-dimensional CodeRankEmbed vector \(z_v\), preserving information beyond
+its similarity to the issue. Structural features such as node type
+and the numbers of incoming and outgoing calls could also help
+distinguish candidates with similar scores. Adding these feature
+groups separately and jointly would test whether they improve the
+ranking of modified definitions reached through neighborhood expansion.

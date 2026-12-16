@@ -25,10 +25,13 @@ can use relationships learned in other projects when the identifiers,
 module boundaries and distribution of changes differ.
 
 We construct a repository-disjoint split of the GREPO
-benchmark~\cite{grepo} to compare graph attention with sparse and dense
-retrieval. We train the GAT on 59 repositories and reserve nine
+benchmark~\cite{grepo} to compare graph attention with dense retrieval.
+We train the GAT on 59 repositories and reserve nine
 repositories for evaluation. We examine how the extraction radius
 affects the set of reachable definitions and how query similarity,
 anchor membership and edge types influence their ranking.
 
-\introResult
+At ten predictions, the full GAT exceeds the strongest dense baseline,
+CodeRankEmbed, by \scoreGap{} percentage points in mean recall. In the
+neighborhood study, a single hop gives the highest recall even though
+larger neighborhoods contain more of the modified definitions.

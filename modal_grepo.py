@@ -142,7 +142,7 @@ def train(
     dataset_root: str = "", repos_file: str = "", scope: str = "holdout",
     run_name: str = "", checkpoint: str = "", candidates: str = "",
     effective_batch_size: int = 1, learning_rate: float = 1e-4,
-    ablation: str = "full",
+    ablation: str = "full", hops: int = -1,
 ):
     """Run pilot, gat, get, rerank, or eval, saving outputs under /data/runs."""
     if stage not in {"pilot", "gat", "get", "rerank", "eval"}:
@@ -154,6 +154,7 @@ def train(
         "--run-name", run_name, "--checkpoint", checkpoint, "--candidates", candidates,
         "--effective-batch-size", str(effective_batch_size), "--learning-rate", str(learning_rate),
         "--ablation", ablation,
+        *(["--hops", str(hops)] if hops != -1 else []),
     ])
 
 

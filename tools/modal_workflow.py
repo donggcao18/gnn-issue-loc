@@ -208,21 +208,28 @@ class ModalRun:
     def _preparation_key(self):
         return self.env, self.volume, self.root, self.scope, tuple(self.repos), tuple(self.validation)
 
-    def _gpu_job(self, *args, ablation):
+    def _gpu_job(self, *args, ablation, hops):
         if ablation not in E7_FLAGS:
             raise ValueError(f"Choose one variant from {list(E7_FLAGS)}.")
+        if hops is not None:
+            if type(hops) is not int or hops not in range(4):
+                raise ValueError("E9 hops must be 0, 1, 2 or 3.")
+            args = (*args, "--hops", str(hops))
         if self.verify_only or self._prepared != self._preparation_key():
             self.prepare()
         self._launch("modal_grepo.py::train", *args, "--ablation", ablation, *self._dataset_args(),
                      detach=self.scope != "manual")
 
-    def train(self, epochs=10, max_issues=0, effective_batch_size=1, learning_rate=1e-4, ablation="full"):
+    def train(self, epochs=10, max_issues=0, effective_batch_size=1, learning_rate=1e-4,
+              ablation="full", hops=None):
         if self.scope == "swebench-repos":
             raise ValueError("Use evaluate(checkpoint) for the SWE-bench repositories.")
         stage = "pilot" if self.scope == "pilot" else "gat"
         self._gpu_job("--stage", stage, "--epochs", str(epochs), "--max-issues", str(max_issues),
                       "--effective-batch-size", str(effective_batch_size),
-                      "--learning-rate", str(learning_rate), ablation=ablation)
+                      "--learning-rate", str(learning_rate), ablation=ablation, hops=hops)
 
-    def evaluate(self, checkpoint, ablation="full"):
-        self._gpu_job("--stage", "eval", "--checkpoint", checkpoint, ablation=ablation)
+    def evaluate(self, checkpoint, ablation="full", hops=None):
+        if not checkpoint:
+            raise ValueError("Select a checkpoint file or its job directory.")
+        self._gpu_job("--stage", "eval", "--checkpoint", checkpoint, ablation=ablation, hops=hops)

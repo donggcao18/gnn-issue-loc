@@ -24,6 +24,7 @@ from tqdm import tqdm
 
 from QAGNN import QueryAwareGNN
 from bugloc_data import _select_eval_gt_nodes
+from bugloc_radius import radius_neighborhoods
 from bugloc_query import (
     DEFAULT_QWEN_EMB_MODEL_PATH,
     QueryEmbeddingGenerator,
@@ -471,6 +472,21 @@ class QueryAwareTrainer:
         else:
             raise ValueError(f"Unsupported scheduler: {args.scheduler}")
     
+    def _anchor_neighborhoods(self, extractor, inferer, graph, num_nodes, max_size):
+        allowed = getattr(self.args, "inferer_allowed_node_types", None)
+        if getattr(self.args, "controlled_radius", False):
+            if self.num_hops != self.inferer_num_hops:
+                raise ValueError("E9 requires the same radius for both anchor groups.")
+            return radius_neighborhoods(extractor, inferer, graph.edge_index, graph.type,
+                                        num_nodes, self.num_hops, max_size, allowed)
+        ext = create_nhop_subgraph_fast(
+            extractor, graph.edge_index, num_nodes, num_hops=self.num_hops,
+            max_size=max_size, graph_data=graph)
+        inf = create_inferer_filtered_subgraph(
+            inferer, graph.edge_index, graph.type, num_nodes, num_hops=self.inferer_num_hops,
+            max_size=max_size, allowed_node_types=allowed, graph_data=graph)
+        return ext, inf, torch.unique(torch.concat((inf, ext)))
+
     def train_on_issue(self, issue_data, code_embeddings=None, edge_index=None, graph_data=None, max_subgraph_size=60000):
         self.model.train()
         if len(issue_data) == 6:  # multi-repo format
@@ -514,23 +530,9 @@ class QueryAwareTrainer:
                 if hasattr(code_embeddings, "get_shape")
                 else int(code_embeddings.shape[0])
             )
-            extractor_selected_nodes = create_nhop_subgraph_fast(
-                    extractor_nodes, edge_index, num_nodes, 
-                    num_hops=self.num_hops, max_size=max_subgraph_size, graph_data=current_graph_data
-                )
             inferer_nodes = torch.tensor(extra_info['inferer_nodes'], device=graph_dev, dtype=torch.long)
-            inferer_selected_nodes = create_inferer_filtered_subgraph(
-                inferer_nodes,
-                edge_index,
-                current_graph_data.type,
-                num_nodes,
-                num_hops=self.inferer_num_hops,
-                max_size=max_subgraph_size,
-                allowed_node_types=getattr(self.args, "inferer_allowed_node_types", None),
-                graph_data=current_graph_data,
-            )
-            
-            all_selected_nodes = torch.unique(torch.concat((inferer_selected_nodes, extractor_selected_nodes)))
+            _, _, all_selected_nodes = self._anchor_neighborhoods(
+                extractor_nodes, inferer_nodes, current_graph_data, num_nodes, max_subgraph_size)
 
             temporal_cand_ids: List[int] = []
             temporal_cand_scores: List[float] = []
@@ -607,6 +609,9 @@ class QueryAwareTrainer:
             pos_count = int((sub_gt_labels > 0.5).sum().item())
             if pos_count == 0:
                 self._maybe_log_pos0_skip(issue_idx, repo_name)
+                return None
+            if pos_count == sub_gt_labels.numel() and self.args.loss_type == "rank":
+                # A small neighborhood can contain positives but no pair to rank.
                 return None
 
             query_embeddings = self.query_generator.get_embeddings(queries, repo_name=repo_name)
@@ -688,6 +693,7 @@ class QueryAwareTrainer:
                 edge_index,
                 current_graph_data.edge_attr,
                 relabel_nodes=True,
+                num_nodes=num_nodes,
             )
             sub_edge_index, sub_edge_attr, _ = _ablate_drop_edge_types(
                 sub_edge_index, sub_edge_attr, None, args=self.args
@@ -902,24 +908,9 @@ class QueryAwareTrainer:
                             if hasattr(current_code_embeddings, "get_shape")
                             else int(current_code_embeddings.shape[0])
                         )
-                        extractor_selected_nodes = create_nhop_subgraph_fast(
-                                extractor_nodes, current_edge_index, num_nodes, 
-                                num_hops=self.num_hops, max_size=max_subgraph_size, graph_data=current_graph_data
-                            )
                         inferer_nodes = torch.tensor(extra_info['inferer_nodes'], device=graph_dev, dtype=torch.long)
-                        
-                        inferer_selected_nodes = create_inferer_filtered_subgraph(
-                            inferer_nodes,
-                            current_edge_index,
-                            current_graph_data.type,
-                            num_nodes,
-                            num_hops=self.inferer_num_hops,
-                            max_size=max_subgraph_size,
-                            allowed_node_types=getattr(self.args, "inferer_allowed_node_types", None),
-                            graph_data=current_graph_data,
-                        )
-
-                        all_selected_nodes = torch.unique(torch.concat((inferer_selected_nodes, extractor_selected_nodes)))
+                        extractor_selected_nodes, inferer_selected_nodes, all_selected_nodes = self._anchor_neighborhoods(
+                            extractor_nodes, inferer_nodes, current_graph_data, num_nodes, max_subgraph_size)
 
                         temporal_cand_ids: List[int] = []
                         temporal_cand_scores: List[float] = []
@@ -979,6 +970,14 @@ class QueryAwareTrainer:
 
                         
                         selected_nodes = selected_nodes_graph.to(self.device)
+                        if selected_nodes.numel() == 0:
+                            # Filtering at radius zero can leave no eligible anchors.
+                            for hits in gt_top_k_hits.values():
+                                hits.append(0.0)
+                            for key, values in coverage_stats.items():
+                                values.append(len(set(gt_nodes)) if key == "gt_nodes_count" else 0)
+                            predictions[str(current_issue_idx)] = {"top10": [], "top20": [], "repo": repo_name}
+                            return gt_top_k_hits, predictions, coverage_stats
                         temporal_candidate_feat = self._build_temporal_candidate_score_feature(
                             repo_name=repo_name,
                             selected_nodes=selected_nodes,
@@ -1063,6 +1062,7 @@ class QueryAwareTrainer:
                         current_edge_index,
                         current_graph_data.edge_attr,
                         relabel_nodes=True,
+                        num_nodes=num_nodes,
                     )
                     sub_edge_index, sub_edge_attr, _ = _ablate_drop_edge_types(
                         sub_edge_index, sub_edge_attr, None, args=self.args

@@ -69,7 +69,7 @@ class ModalWorkflowTests(unittest.TestCase):
         checkpoint.write_bytes(b"test")
         run = workflow.ModalRun(reuse=True)
         args = SimpleNamespace(scope="manual", stage="gat", epochs=10, max_issues=0,
-                               effective_batch_size=1, learning_rate=1e-4, candidates="", checkpoint="")
+                               effective_batch_size=1, learning_rate=1e-4, candidates="", checkpoint="", hops=None)
         for variant, flags in (("full", []), ("woSim", ["--ablate_wo_sim"]),
                                ("woAnchor", ["--ablate_wo_anchor"]), ("woET", ["--ablate_wo_edge_type"])):
             with self.subTest(variant=variant), patch.object(pipeline, "execute") as execute:
@@ -83,6 +83,32 @@ class ModalWorkflowTests(unittest.TestCase):
                 self.assertNotIn("--resume_from", train)
                 self.assertIn("--eval_only", evaluate)
                 self.assertIn(checkpoint, evaluate)
+
+    def test_e9_checkpoint_sweep(self):
+        run = workflow.ModalRun(reuse=True)
+        checkpoint = self.root / "full.pth"
+        checkpoint.write_bytes(b"test")
+        paths = dict.fromkeys(("anchor", "graph", "content", "cache", "splits"), self.root)
+        for invalid in (-1, True, 4):
+            with self.assertRaises(ValueError):
+                run.evaluate(str(checkpoint), hops=invalid)
+        self.launch.assert_not_called()
+        for hops in range(4):
+            run.evaluate(str(checkpoint), hops=hops)
+            launch = self.launch.call_args.args[0]
+            self.assertEqual(launch[launch.index("--hops") + 1], str(hops))
+            self.assertEqual(launch[launch.index("--checkpoint") + 1], str(checkpoint))
+            args = SimpleNamespace(scope="manual", stage="eval", epochs=10, max_issues=0,
+                                   effective_batch_size=1, learning_rate=1e-4, candidates="",
+                                   checkpoint=str(checkpoint), hops=hops, ablation="full")
+            cmd = pipeline.gat_command(args, paths, run.repos, run.validation, self.root)
+            for flag in ("--num_hops", "--inferer_num_hops"):
+                self.assertEqual(cmd[cmd.index(flag) + 1], str(hops))
+            self.assertIn("--controlled_radius", cmd)
+            self.assertIn("--eval_only", cmd)
+            self.assertEqual(cmd[cmd.index("--num_layers") + 1], "4")
+            self.assertEqual(cmd[cmd.index("--max_subgraph_size") + 1], "80000")
+        self.assertEqual(self.launch.call_count, 5)
 
     def test_changed_selection_requires_preview(self):
         run = workflow.ModalRun(source="pilot_repos.txt", reuse=True)

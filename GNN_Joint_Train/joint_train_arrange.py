@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import random
+from time import perf_counter
 from typing import Any
 
 import numpy as np
@@ -66,6 +67,8 @@ def parse_args():
     # Subgraph
     parser.add_argument("--num_hops", type=int, default=1, help="K-hop for extractor anchors")
     parser.add_argument("--inferer_num_hops", type=int, default=1, help="K-hop for inferer anchors")
+    parser.add_argument("--controlled_radius", action="store_true",
+                        help="E9 incoming neighborhoods with one shared node limit")
     parser.add_argument("--max_subgraph_size", type=int, default=50000, help="Max nodes in selected subgraph")
 
     # Sampling / eval
@@ -803,6 +806,10 @@ def main():
                     "coverage_stats": {k: [] for k in accumulated_coverage_stats.keys()},
                 }
 
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+                torch.cuda.reset_peak_memory_stats(device)
+            started = perf_counter()
             with torch.no_grad():
                 for issue_data in progress(test_data, "Evaluation", repo_of=lambda row: row[-1], device=device):
                     issue_idx, queries, anchor_labels, gt_labels, extra_info, repo_name = issue_data
@@ -832,6 +839,11 @@ def main():
                     for key in acc["coverage_stats"]:
                         acc["coverage_stats"][key].extend(coverage_stats[key])
 
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            elapsed = perf_counter() - started
+            peak = torch.cuda.max_memory_allocated(device) / 2**30 if device.type == "cuda" else None
+
             test_metrics = trainer.compute_results_and_manage_cache(
                 accumulated_gt_top_k_hits,
                 test_data,
@@ -845,10 +857,14 @@ def main():
             logger.info("Per-repo results (eval-only):")
             summary = {"checkpoint": args.resume_from, "repositories": {}}
 
-            def scores(metrics, count):
+            def scores(metrics, count, stats):
+                at_cap = sum(n >= args.max_subgraph_size for n in stats["combined_nodes_count"])
                 return {
                     "issues": count,
                     "coverage": float(metrics["avg_overall_coverage"]),
+                    "mean_nodes": float(metrics["avg_combined_nodes"]),
+                    "issues_at_cap": at_cap,
+                    "cap_rate": at_cap / count,
                     **{f"Hit@{k}": float(metrics[f"gt_top_{k}_hit_rate"]) for k in (1, 5, 10, 20)},
                 }
 
@@ -866,7 +882,7 @@ def main():
                     coverage_stats=repo_results["coverage_stats"],
                 )
                 logger.info("Repo '%s':", repo_name)
-                summary["repositories"][repo_name] = scores(repo_metrics, len(repo_test_data))
+                summary["repositories"][repo_name] = scores(repo_metrics, len(repo_test_data), repo_results["coverage_stats"])
                 for k in [1, 5, 10, 20]:
                     logger.info("  Hit@%d: %.4f", k, repo_metrics[f"gt_top_{k}_hit_rate"])
                 logger.info("  num_test_issues: %d", len(repo_test_data))
@@ -876,7 +892,11 @@ def main():
                 missing = set(args.joint_test_repos) - summary["repositories"].keys()
                 if missing:
                     raise ValueError(f"Missing test results for {sorted(missing)}")
-            summary["overall"] = scores(test_metrics, len(test_data))
+            summary["overall"] = scores(test_metrics, len(test_data), accumulated_coverage_stats)
+            summary["overall"].update(seconds_per_issue=elapsed / len(test_data), peak_vram_gib=peak)
+            if args.controlled_radius:
+                summary.update(hops=args.num_hops, max_subgraph_size=args.max_subgraph_size)
+                print(f"E9 {args.num_hops} hops | {json.dumps(summary['overall'])}", flush=True)
             os.makedirs(args.evaluation_cache_dir, exist_ok=True)
             output = os.path.join(args.evaluation_cache_dir, "summary.json")
             with open(output, "w", encoding="utf-8") as stream:

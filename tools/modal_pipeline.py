@@ -223,6 +223,7 @@ def prepare_data(paths, repos, eval_repos, scope):
 
 
 def gat_command(args, paths, repos, eval_repos, run_dir):
+    radius = args.hops if args.hops is not None else 1
     if args.scope == "manual":
         repos = eval_repos if args.stage == "eval" else [r for r in repos if r not in eval_repos]
     command = [
@@ -239,7 +240,7 @@ def gat_command(args, paths, repos, eval_repos, run_dir):
         "--mlp_layers", "3", "--mlp_dropout", "0.1", "--optimizer", "adamw", "--weight_decay", "0",
         "--learning_rate", str(args.learning_rate),
         "--grad_accumulation_steps", str(args.effective_batch_size),
-        "--loss_type", "rank", "--num_hops", "1", "--inferer_num_hops", "1",
+        "--loss_type", "rank", "--num_hops", str(radius), "--inferer_num_hops", str(radius),
         "--inferer_anchor_fix_positions", "--max_subgraph_size", "80000",
         "--eval_freq", "-1",
         "--save_checkpoint_freq", "0",
@@ -248,6 +249,8 @@ def gat_command(args, paths, repos, eval_repos, run_dir):
         "--input_dim", "7" if args.candidates else "6",
         *E7_FLAGS[args.ablation],
     ]
+    if args.hops is not None:
+        command.append("--controlled_radius")
     if args.scope == "manual":
         command.append("--joint_exclude_test_repos_from_train")
     else:
@@ -349,9 +352,12 @@ def main():
                         help="Initial GAT or reranker learning rate for a fresh run")
     parser.add_argument("--run-name", default="")
     parser.add_argument("--ablation", choices=E7_FLAGS, default="full")
+    parser.add_argument("--hops", type=int, choices=range(4), help="E9 radius for both anchor groups")
     parser.add_argument("--checkpoint", default="")
     parser.add_argument("--candidates", default="")
     args = parser.parse_args()
+    if args.hops is not None and (args.stage not in {"gat", "pilot", "eval"} or args.candidates):
+        parser.error("E9 requires the standard GAT without extra candidates.")
     if args.ablation != "full" and (args.stage not in {"gat", "pilot", "eval"} or args.candidates):
         parser.error("E7 feature ablations require the standard GAT without extra candidates.")
     if args.stage == "check":
@@ -402,6 +408,8 @@ def main():
         parser.error("rerank requires --candidates pointing to the GETv2 export directory")
     token = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
     variant = "" if args.ablation == "full" else f"_E7_{args.ablation}"
+    if args.hops is not None:
+        variant += f"_E9_{args.hops}hop"
     name = args.run_name or f"{args.stage}_{args.scope}{variant}_{token}"
     if Path(name).name != name or name in {".", ".."}:
         parser.error("run-name must be a directory name")

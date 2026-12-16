@@ -44,5 +44,24 @@
  tag/.style={font=\sffamily\footnotesize,text=ink,align=center}}
 \newcommand{\hit}[1]{\ensuremath{\mathrm{Hit@}#1}}
 \newcommand{\sourcefile}[1]{\nolinkurl{#1}}
+% Supply images/<name>.pdf, .png or .jpg to replace the framed preview.
+% Arguments are image stem, maximum height, heading and visual description.
+\newcommand{\reportimage}[4]{%
+  \begingroup
+  \centering
+  \def\showimage##1{\includegraphics[width=\linewidth,height=#2,keepaspectratio]{images/#1.##1}}%
+  \IfFileExists{images/#1.pdf}{\showimage{pdf}}{%
+  \IfFileExists{images/#1.png}{\showimage{png}}{%
+  \IfFileExists{images/#1.jpg}{\showimage{jpg}}{%
+    \setlength{\fboxsep}{0pt}%
+    \fcolorbox{grid}{mist!52}{%
+      \begin{minipage}[c][#2][c]{.994\linewidth}
+        \centering\sffamily\color{ink}
+        {\footnotesize\bfseries\color{teal}FIGURE PLACEHOLDER\par}
+        \smallskip\textbf{#3}\par
+        \smallskip\parbox{.83\linewidth}{\centering\small #4}\par
+        \medskip{\footnotesize\ttfamily\color{ink!72}images/#1.pdf\par}
+      \end{minipage}}}}}\par
+  \endgroup}
 \newcommand{\finding}[1]{\par\smallskip\noindent
  \begingroup\setlength{\fboxsep}{10pt}\colorbox{mist}{\parbox{\dimexpr\linewidth-20pt\relax}{\color{ink}#1}}\endgroup\par\smallskip}

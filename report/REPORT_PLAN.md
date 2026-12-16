@@ -1,136 +1,200 @@
 # Repository-Level Bug Localization with Graph Neural Networks
 
-**Proposed subtitle**  
-An evaluation of retrieval and graph reranking on unseen Python repositories
+*An evaluation of dense retrieval and graph attention on unseen Python repositories*
 
-**Central question**  
-When a developer reports a bug in an unfamiliar repository, how much does passing information between connected code locations improve the ranking of likely fixes?
+## Scope and structure
 
-Open with one issue, follow it through the data and model, and return to its predictions in the results. This gives the reader a concrete way to distinguish three possible sources of success. The issue text may identify the right code directly, the graph may bring a relevant neighbor into the candidate set, or a learned model may move that neighbor into the top ten.
+**Primary question.** On repositories excluded from supervised training, how much of a bug fix does a graph attention network (GAT) recover within ten predictions compared with dense retrieval?
 
-## Report at a glance
+Use the organization of the [GREPO paper](GREPO.md) within the [six-chapter report](document/Report.tex). Wang et al. introduce a benchmark. This report evaluates two approaches on a repository-disjoint subset of that benchmark. The main evidence is the difference in mean Hit@10 on matched issues. A separate comparison with independent node scoring can test the contribution of message passing.
 
-Keep the six chapter files in the [HUST template](document/Report.tex). The suggested **26–32 pages** cover the main text, including figures and tables. Adjust the length to the evidence available.
+Target **12–15 pages** of main text, including figures and tables, in the current single-column format. Allow approximately 3,200–3,900 words. Keep the abstract, front matter, references and appendix outside this estimate.
 
-| Chapter | Pages | Question for the reader | Main exhibit |
+| Chapter | Pages | Content | Corresponding GREPO sections |
 |---|---:|---|---|
-| [1. Introduction](document/content/Chapter1.tex) | 2–3 | What would useful localization look like? | A real issue and its fix |
-| [2. Background and Related Work](document/content/Chapter2.tex) | 3–4 | How can text and code structure guide a search? | Comparison of method families |
-| [3. GREPO Data and Repository Split](document/content/Chapter3.tex) | 4–5 | What can a model see, and what counts as a correct answer? | Snapshot diagram and split statistics |
-| [4. Retrieval and Graph Reranking](document/content/Chapter4.tex) | 7–8 | How does each method turn an issue into a ranking? | Pipeline diagram and worked example |
-| [5. Experiments and Error Analysis](document/content/Chapter5.tex) | 8–10 | Which method works best, and what explains the difference? | Two comparison tables and case studies |
-| [6. Conclusion and Future Work](document/content/Chapter6.tex) | 2 | What does the evidence support? | Answers to the research questions |
+| [1. Introduction](document/content/Chapter1.tex) | 1 | Motivation, question and contribution | §1 |
+| [2. Related Work](document/content/Chapter2.tex) | 1–2 | Localization benchmarks and ranking methods | §2 |
+| [3. Problem Formulation and Data](document/content/Chapter3.tex) | 2 | Prediction targets, graph and repository split | §§3–4.2 |
+| [4. Methods](document/content/Chapter4.tex) | 3–4 | Dense retrieval, candidate extraction and GAT scoring | §§3, 4.3 and Appendix H |
+| [5. Experiments](document/content/Chapter5.tex) | 4–5 | Protocol, main comparison, ablations and limitations | §§5.1, 5.2 and 5.4 |
+| [6. Conclusion](document/content/Chapter6.tex) | 1 | Principal finding, scope and next experiment | §6 |
 
-The reference report *Nhom01_KHDL_report.pdf* gives separate space to shared data, implementation, evaluation, a demonstration and team contributions. Use that sequence within the HUST format. Put the implementation in §4.6, use issue-level predictions as the demonstration in §5.7, and place the contribution table after Chapter 6.
+Use short paragraphs with one purpose each. Define notation once, introduce each figure where it supports the argument, and discuss only the comparisons needed to interpret each table. Reserve implementation details for the appendix. Use “we” for the team's experimental choices and cite GREPO for the released data, features and model.
 
-## Front matter
+## Abstract
 
-- **Cover.** Retain the HUST logo and layout. Replace the previous project's title and keywords. Confirm the Deep Learning course code, class, semester, instructor, group, authors and submission date before publication. The existing [course details](document/includes/course-info.tex), [cover](document/includes/document-header.tex), [instructor](document/includes/teacher-info.tex) and [PDF metadata](document/includes/metadata.tex) belong to the template.
-- **Abstract.** Write 150–200 words after the results are verified. Give the task, the 59/9 repository split, the methods compared, one quantitative Hit@10 difference in percentage points and the main limitation. Use the strongest claim supported by the comparisons below.
-- **Contents, figures and tables.** Keep the automatic lists. Define GREPO, GNN, GAT and MLP at first use.
+Write one paragraph of 120–150 words after completing Table 2. Use the following draft as a guide. Bracketed fields are placeholders throughout the plan.
+
+> Repository-level bug localization ranks code entities according to their relevance to a reported defect. We investigate whether graph-based reranking improves function- and class-level localization on Python repositories excluded from supervised training. Using GREPO, we partition 68 repositories into 59 training and nine evaluation repositories. We compare dense retrieval over historical code snapshots with a graph attention network that scores candidates in neighborhoods of issue-specific anchors. We measure the mean fraction of modified entities recovered within a fixed prediction budget. Across [N matched issues], the graph model achieves [GAT Hit@10]% at ten predictions, compared with [baseline Hit@10]% for [retrieval method]. [State one finding from a controlled comparison or error analysis.] [Conclude with the implication supported by these results.]
+
+**Keywords** — Bug localization, code retrieval, graph attention networks, GREPO.
 
 ## 1. Introduction
 
-**1.1 Motivation and running example.** Choose a held-out issue whose symptom appears in one function and whose patch touches a helper. Show the short issue text, the relevant call and the changed function. Explain how a ranked list could reduce the amount of code a developer must inspect. Use the patch only to illustrate the answer.
+**Paragraph 1 — Motivation.** Begin with the task and the difficulty of localizing changes across related definitions. A concise opening would be “Bug reports often describe an observable failure without naming the functions responsible for it. Even when a report identifies the affected operation, the corresponding patch may modify several interacting definitions.”
 
-**1.2 Task and scope.** Given an issue and a pre-fix repository snapshot, rank functions and classes by their likelihood of being changed in the fix. Explain why a single issue may have several correct locations. The study ends at localization. Patch generation and execution are outside its scope.
+**Paragraph 2 — Research question.** Dense retrieval ranks definitions by their similarity to the report. A repository graph also represents dependencies between definitions. Explain why those dependencies may help recover indirectly described locations, then ask whether this advantage persists on unseen repositories.
 
-**1.3 Research questions.** Introduce the four questions in this order. Reuse their numbering in Chapters 5 and 6.
+**Paragraph 3 — Contribution.** Identify the repository-disjoint evaluation, the implementation of full-snapshot retrieval and the comparison with GREPO's GAT pipeline. End with the main quantitative finding from §5.2 once available. Introduce ablations only if they appear in the results.
 
-| ID | Research question | Evidence needed |
-|---|---|---|
-| RQ1 | How well does the GAT pipeline perform against retrieval on unseen repositories? | End-to-end Hit@K on matched issues |
-| RQ2 | What does learned message passing add beyond scoring each candidate independently? | GAT and a feature-only MLP on identical candidates and inputs |
-| RQ3 | Which graph relations and node features matter? | Retrained variants removing one component at a time |
-| RQ4 | When does graph context help or hurt? | Candidate coverage, fix size, repository differences and examples |
+Omit the opening GeoPandas walkthrough, the chapter roadmap and the separate list of four research questions. A single motivating question can carry the introduction.
 
-**1.4 Contributions and organization.** Credit GREPO for the benchmark, released artifacts and original model. Identify the team's work on repository selection, running the pipeline, implementing retrieval baselines and analyzing predictions. Include only work the team completed. End with a short guide to Chapters 2–6.
+## 2. Related Work
 
-## 2. Background and Related Work
+### 2.1 Bug localization benchmarks
 
-**2.1 Issue-based bug localization.** Distinguish ranking files from ranking functions and classes. Contrast evaluation on future issues from familiar repositories with transfer to unseen repositories. Explain why results from different splits cannot be compared directly.
+Use one paragraph to distinguish file-level localization, function- and class-level localization, and end-to-end issue resolution. Explain why GREPO's historical graphs and patch labels support evaluation at the definition level. Cite Wang et al. and one relevant benchmark study. Leave collection procedures and counts to Chapter 3.
 
-**2.2 Lexical and dense retrieval.** Use one issue phrase and code identifier to explain when token overlap helps BM25 and when embeddings might bridge a vocabulary gap. Introduce UniXcoder, CodeRankEmbed and the released Qwen3 embeddings. Explain what a frozen encoder means for this project.
+### 2.2 Retrieval and graph-based localization
 
-**2.3 Code graphs and message passing.** Draw a file containing two functions with one calling the other. Explain how containment, calls and inheritance give different neighborhoods. Introduce neighborhood aggregation and attention. Motivate an MLP that receives the same features but scores each node independently.
+Use two paragraphs. First, place lexical matching and frozen code encoders in the context of issue-based retrieval. Cite UniXcoder and CodeRankEmbed where introduced. Then distinguish graph traversal from learned neighborhood aggregation, citing the GAT and GREPO papers. Close with the reason for a controlled comparison. Candidate selection and supervised scoring can both change the final ranking.
 
-**2.4 GREPO and related studies.** Compare the [original GREPO study](https://arxiv.org/abs/2602.13921) and relevant localization studies by prediction unit, inputs, supervision, search space, split and metric. End by stating which comparison would isolate the effect of learned message passing. Reserve the project's own scores for Chapter 5.
+Use the [bibliography](document/Refs/references.bib) for citations. Omit the BM25 derivation, a general neural network tutorial and separate summaries of each related system.
 
-## 3. GREPO Data and Repository Split
+## 3. Problem Formulation and Data
 
-**3.1 From issue to labeled example.** Show an issue ID, title and description, query rewrites, snapshot time, linked pull request and changed node IDs. Draw a timeline separating inputs available at prediction time from labels derived from the later fix. Explain why a changed node is an imperfect proxy for the root cause.
+### 3.1 Task definition
 
-**3.2 Historical graph and shared inputs.** Describe directories, files, classes and functions, their relations, and how node lifetimes identify the snapshot. Include a compact table mapping each artifact to its consumer. Dense retrieval reads node text. GAT uses graph neighborhoods, anchor IDs and released query and code embeddings. Both use the issue records and patch labels.
+Define an issue $q$ by its title and initial description, together with the repository at the base commit of the linked fix. The output is a ranked list of functions and classes. Let $G_q$ be the set of distinct modified definitions mapped to that pre-fix snapshot. State that GREPO derives the labels from the patch and the query rewrites from the issue. The patch is used for supervision and evaluation.
 
-**3.3 Repository selection and issue eligibility.** Show the selection as a flow diagram. The full benchmark contains 47,294 tasks in 86 repositories. The project starts from the [79-repository pool](../configs/repos/repos_train_swe_bench_holdout.txt), removes the [11 exclusions](../exclude.txt), and assigns the remaining 68 repositories to disjoint lists.
+### 3.2 Repository graph
 
-| Partition | Repositories | Use |
-|---|---:|---|
-| [Training](../configs/repos/manual_train_59.txt) | 59 | All eligible issues for the manual GAT training run |
-| [Test](../configs/repos/manual_eval_9.txt) | 9 | All eligible issues from dvc, geopandas, streamlink, networkx, pydicom, sqlfluff, poetry, urllib3 and shapely |
+Describe the versioned graph in one paragraph. Directories and files provide structural context. Classes and functions are the target entities. Containment, call and inheritance edges specify how information can pass between them. Explain in one sentence how node lifetimes determine which version is active.
 
-Describe the requirements for usable rewrites, anchors and valid patch labels from the [data loader](../GNN_Joint_Train/bugloc_data.py). Obtain actual issue counts from the preparation manifest and evaluation outputs. The benchmark total describes the source data. The manual experiment uses a repository holdout, with no 80/20 division of the nine test repositories.
+> **[FIGURE 1 — Insert a repository graph and its patch labels here]**
+>
+> Show a small pre-fix graph with a file, a class and several functions. Label the relations, distinguish the prediction targets and mark the changed definitions in a separate evaluation panel.
+>
+> *Proposed caption.* A repository graph at the base commit of a bug fix. The linked patch identifies the function and class nodes used as evaluation labels.
 
-**3.4 Data analysis.** Report eligible issues per repository, functions and classes per snapshot, modified nodes per fix and the share of multi-file fixes. Distinguish the number of nodes stored across history from the number alive in one snapshot. Use a distribution plot for fix size and a table for repository statistics. Explain how the distributions motivate partial credit and per-repository results.
+### 3.3 Repository-disjoint split
 
-## 4. Retrieval and Graph Reranking
+Introduce the source benchmark in one sentence, with **47,294 tasks across 86 Python repositories**. Explain that the project selected 68 repositories from the available pool and reserved nine entire repositories for evaluation. Give the selection criteria briefly and place the repository names and exclusions in the appendix. GREPO §5.1 uses a chronological 80/20 split and also evaluates transfer with nine repositories withheld. Our evaluation uses a different repository selection and includes all eligible issues in each held-out repository.
 
-**4.1 Overview and notation.** Draw a single diagram with a shared issue and snapshot splitting into two paths. One scores the eligible snapshot directly. The other extracts candidates and reranks them. Both return an ordered list of node IDs to the same evaluation procedure. Mark frozen and trainable components.
+**Table 1. Composition of the experimental subset.**
 
-**4.2 Retrieval baselines.** Document how the [dense evaluator](../tools/dense_retrieval.py) combines path, name and code attributes, encodes query rewrites, normalizes vectors and takes the maximum cosine score over rewrites per eligible node. Record the token limit and model-specific prompt or pooling. Describe BM25 tokenization and Qwen3 scoring if those runs are added. State which models received task-specific training.
+| Partition | Repositories | Eligible issues |
+|---|---:|---:|
+| Training | 59 | 15,570 |
+| Evaluation | 9 | 6,228 |
+| Total | 68 | 21,798 |
 
-**4.3 Candidate extraction.** Follow the opening issue from extracted and inferred anchors to the union of their neighborhoods. Show which changed nodes enter the subgraph. Explain the hop count, filtering, node limit and mapping back to original IDs. Include GETv2 as a separate variant only if the run used temporal candidates.
+These counts follow the [training list](../configs/repos/manual_train_59.txt), [evaluation list](../configs/repos/manual_eval_9.txt) and saved split records checked with the [data summary script](analysis/summarize.py). They describe eligibility. Report the number of matched predictions separately in Chapter 5. One sentence on the median of four modified nodes per test issue motivates partial credit.
 
-**4.4 GAT features and scoring.** For the standard six-input configuration, illustrate five query–code dot products and one anchor indicator for a single node. Explain padding or truncation of the query features. Show one attention update, how layers combine information and how the scoring head produces a ranking. Distinguish the dot products in the [feature builder](../GNN_Joint_Train/bugloc_subgraph.py) from normalized cosine retrieval unless normalization is verified.
+## 4. Methods
 
-**4.5 Training objective and controls.** Explain the [pairwise margin loss](../GNN_Joint_Train/bugloc_query.py) with a changed node and an unchanged candidate. Show when a pair incurs a penalty. Define the MLP control with the same features, candidate IDs, training issues and loss. Introduce GCN, GraphSAGE or GATv2 here only for comparisons actually run.
+### 4.1 Overview
 
-**4.6 Implementation and reproducibility.** Map [training](../modal.ipynb) and [dense evaluation](../dense_retrieval.ipynb) to their inputs and outputs. Summarize preparation, the Modal jobs, the final checkpoint and per-issue predictions. Use one table of inputs, processing steps and saved artifacts. Move exact commands and environment details to the appendix.
+Introduce the two ranking procedures in one paragraph. Both use an issue and repository data. Dense retrieval scores eligible definitions directly. The GAT pipeline first extracts a candidate subgraph and then scores its nodes.
 
-## 5. Experiments and Error Analysis
+> **[FIGURE 2 — Insert the two ranking pipelines here]**
+>
+> Start with the issue, rewrites and repository. Show the upper branch as frozen encoding, cosine similarity and ranking. Show the lower branch as anchor selection, neighborhood extraction, query–node features and GAT scoring. Connect both rankings to the same evaluation labels. Mark trainable components and keep the patch outside both inference paths.
+>
+> *Proposed caption.* Dense retrieval scores definitions in the historical snapshot. Graph reranking scores an issue-specific subgraph extracted around anchor nodes.
 
-**5.1 Protocol and configuration.** Record the actual run settings, hardware, seed, epoch count, learning rate, effective issue batch size and dense encoding batch size. The [manual workflow](../tools/modal_pipeline.py) evaluates the final checkpoint once after training. Document any validation used for tuning separately. Keep the nine test repositories out of checkpoint selection. Match predictions by repository and issue ID, report missing cases, and verify snapshot times and eligible node types across methods.
+### 4.2 Dense retrieval
 
-**5.2 Metrics and candidate coverage.** Let \(G_q\) be all labeled nodes for issue \(q\), \(P_{q,K}\) the top \(K\) predictions and \(C_q\) the complete candidate set before ranking.
+Describe [UniXcoder and CodeRankEmbed evaluation](../tools/dense_retrieval.py) in two paragraphs. Construct node documents from paths, names and code. Encode documents and query rewrites with the same frozen encoder for each baseline. Rank active functions and classes by the maximum cosine similarity across rewrites. Give this score in one equation. Move prompts, pooling, sequence limits and batching to the appendix.
+
+### 4.3 Candidate extraction and node features
+
+Describe the union of one-hop neighborhoods around extracted and inferred anchors in the standard runs. Denote the resulting candidate set by $C_q$. Explain that a target omitted at this stage cannot be recovered by the reranker. State the actual node filters in §5.1.
+
+Define the six input features in one display, following the [feature builder](../GNN_Joint_Train/bugloc_subgraph.py).
 
 $$
-\mathrm{Hit@K}(q)=\frac{|G_q\cap P_{q,K}|}{|G_q|},
-\qquad
-\mathrm{Coverage}(q)=\frac{|G_q\cap C_q|}{|G_q|}.
+x_v = [z_v^\top u_1,\ldots,z_v^\top u_5,\mathbf{1}(v\in A_q)]^\top .
 $$
 
-Use a worked example. If a patch changes four nodes, three reach the reranker and two appear in the top ten, coverage is 75% and Hit@10 is 50%. A missing candidate remains in the denominator. Average per-issue scores across issues and label any equally weighted repository average separately. Report Hit@1, 5, 10 and 20, with **Hit@10 as the primary metric**.
+Here $z_v$ and $u_j$ are the released Qwen3 embeddings of node $v$ and rewrite $j$, and $A_q$ is the anchor set. Specify zero padding for missing rewrites. Keep these dot products distinct from the normalized retrieval score.
 
-**5.3 RQ1 — End-to-end results.** Build a table with method, supervision, search space, issue count and the four Hit@K columns. Start with UniXcoder, CodeRankEmbed and GAT. Add BM25 and full-snapshot Qwen3 when available. Compare absolute Hit@10 differences in percentage points. Discuss what a developer gains at a budget of five versus twenty inspections. These rows compare complete pipelines whose inputs and candidate sets can differ.
+### 4.4 Graph attention and training
 
-**5.4 RQ2 — Controlled reranking.** Create a second table for Qwen3 similarity, MLP and GAT on identical GAT candidates. Report coverage once for this shared set. The GAT–MLP difference is the primary estimate of the contribution of learned message passing. Other GNNs can extend this table. If the MLP is unavailable, leave this question open.
+Use one paragraph for relation-aware attention, aggregation over incoming neighbors and the scalar scoring head. Use a second paragraph for the [pairwise ranking loss](../GNN_Joint_Train/bugloc_query.py). Give the single-pair expression $\max(0,1-f_p+f_n)$ for a labeled candidate $p$ and an unlabeled candidate $n$. Explain that issues with no positive candidate supply no training pairs but still contribute to evaluation.
 
-**5.5 RQ3 — Ablations.** Compare full GAT with variants dropping similarity features, anchor indicators, call edges or containment edges. Keep candidates fixed, remove edges after extraction and retrain. Report the change in Hit@10 from full GAT. Discuss experiments that change candidate generation separately, alongside their coverage.
+If a feature-only multilayer perceptron (MLP) is evaluated, define it here as an independent scorer on the same six inputs. Leave layer dimensions and optimizer settings to the experimental protocol or appendix.
 
-**5.6 RQ4 — Where errors occur.** Show issue count, coverage and Hit@10 by repository. Compare single-file and multi-file fixes and group issues by the number of changed nodes. Report zero-coverage issues separately. For fixes larger than ten nodes, explain the maximum possible Hit@10. If measured, give encoding time, ranking time per issue and peak GPU memory separately.
+## 5. Experiments
 
-**5.7 Demonstration and case studies.** Return to the opening issue. Show its top predictions, ground truth, candidate membership and a small graph path. Pair it with a counterexample where retrieval does better. Explain whether each miss arose during extraction or ranking. Use a stated selection rule and avoid inferring a causal mechanism from a graph picture alone.
+### 5.1 Experimental settings
 
-**5.8 Threats to validity.** Address manual repository selection, Python-only data, patch labels, possible time or node-type mismatches, unequal pretraining and supervision, and variation across seeds. State how each limitation affects the interpretation of the results.
+**Protocol.** Identify the checkpoint and training settings for GAT A and B. Both use four attention layers, four heads and ten epochs. A uses a learning rate of $10^{-5}$ and ten issues per optimizer update. B uses $10^{-4}$ and one issue per update. Report the two configurations together because both settings vary. Specify the primary run independently of test scores.
 
-## 6. Conclusion and Future Work
+**Comparability.** Match predictions by repository and issue ID. Record [matched issue count], [missing issues by method] and [primary GAT configuration]. Dense retrieval restricts predictions to active functions and classes. The saved GAT runs disable strict temporal filtering. Only the inferred-anchor branch applies the final function and class filter. Disclose these differences before interpreting the pipeline comparison.
 
-**6.1 Findings.** Answer each tested research question in one or two sentences. Give the strongest numerical comparison, the population it describes and one important failure mode. If only the initial three runs are available, limit the conclusion to end-to-end performance.
+**Metric.** Let $T$ be the matched test issues and $P_{q,K}$ the first $K$ predictions. Following GREPO §5.1, report mean per-issue recall as a percentage.
 
-**6.2 Practical implications.** Explain which method a developer might choose given the observed accuracy, data requirements and measured costs. Identify whether candidate generation or ranking offers the clearest opportunity for improvement.
+$$
+\mathrm{Hit@}K = \frac{100}{|T|}\sum_{q\in T}
+\frac{|P_{q,K}\cap G_q|}{|G_q|},\qquad K\in\{1,5,10,20\}.
+$$
 
-**6.3 Future work.** Prioritize the untested controls first. Use observed failure modes to motivate the next experiments, such as improving anchor recall, evaluating temporal candidates, repeating runs across seeds or testing another repository split.
+Use **Hit@10** as the primary measure. Count every label in the denominator, including labels outside the candidate graph. Express score differences in percentage points (pp).
 
-## Back matter
+### 5.2 End-to-end localization
 
-- **Team contributions.** List each member, work performed and a corresponding deliverable. Confirm responsibilities with the team.
-- **References.** Replace unrelated biomedical entries in the [bibliography](document/Refs/references.bib) with verified sources for GREPO, localization studies, encoders, graph architectures and metrics actually discussed.
-- **Appendix A.** Include repository lists, exclusion reasons, issue counts, model revisions, run commands and settings.
-- **Appendix B.** Include longer per-repository tables, supplementary ablations and additional issue examples when available.
+**Table 2. Mean recall (%) on [N] matched issues from [R] held-out repositories.**
 
-## Writing order and evidence still needed
+| Method | Hit@1 | Hit@5 | Hit@10 | Hit@20 |
+|---|---:|---:|---:|---:|
+| UniXcoder | — | — | — | — |
+| CodeRankEmbed | — | — | — | — |
+| GAT A | — | — | — | — |
+| GAT B | — | — | — | — |
 
-1. **Draft Chapters 3 and 4 first.** Use the split files and code to establish the inputs, labels and two ranking paths. Pick the running example from matched prediction files.
-2. **Build §5.1–5.3 from the completed runs.** The [experiment log](../experiment.md) marks GAT, UniXcoder and CodeRankEmbed as run complete. Their scores remain blank there. Collect the manifest, run configurations, checkpoint, issue-level predictions and summaries before making performance claims.
-3. **Prioritize the comparison that answers the main question.** Obtain full candidate IDs for coverage and the matched MLP comparison. A top-20 prediction list alone cannot establish coverage. Add BM25 and Qwen3 for retrieval context, then run feature and edge ablations as resources allow.
-4. **Finish Chapters 1, 2 and 6, then the abstract.** Align the questions and contribution claims with the evidence actually reported. Move unrun experiments to future work and remove empty results sections.
+Here and below, **—** marks a result awaiting insertion. Add BM25 or full-snapshot Qwen3 only when evaluated on the same issues. Use the project's measurements throughout. The paper's Table 3 uses a different evaluation population.
+
+**Result paragraph.** “On [N] matched issues, [primary GAT] recovered [X]% of modified definitions within ten predictions, averaged across issues. The strongest retrieval baseline, [method], achieved [Y]%, yielding a difference of [signed X − Y] percentage points. [Describe whether the relative ranking changes at another cutoff or across repositories.]”
+
+Follow with one sentence interpreting the comparison at the pipeline level. If independent scoring results are available, report [MLP Hit@10]%, [matched GAT Hit@10]% and [GAT − MLP] pp on identical candidates, features, training issues and loss. Reserve any claim about learned propagation for this comparison.
+
+### 5.3 Feature ablation
+
+Use the [E7 experiments](../runs/modal_e7_kaggle.ipynb) to examine the contribution of the similarity features and anchor indicator. State whether each variant was retrained or masked at inference. Keep candidate IDs fixed and identify the reference configuration.
+
+**Table 3. Effect of node features on localization. Changes are relative to the full model.**
+
+| Variant | Hit@5 (%) | Hit@10 (%) | Hit@20 (%) | Δ Hit@10 (pp) |
+|---|---:|---:|---:|---:|
+| Full GAT [configuration] | — | — | — | Reference |
+| Without query–node similarities | — | — | — | — |
+| Without the anchor indicator | — | — | — | — |
+
+**Result paragraph.** “Removing the similarity features changed Hit@10 by [signed difference] pp. Removing the anchor indicator changed it by [signed difference] pp. [Interpret the relative sensitivity of the scorer to these inputs.]” Removing the indicator retains the anchors used for extraction.
+
+### 5.4 Neighborhood radius and candidate coverage
+
+Follow the [E9 protocol](../runs/modal_e9_kaggle.ipynb). Vary the extraction radius from zero to three hops with one checkpoint and a fixed number of GAT layers. Radius zero retains anchors alone. Define coverage as the mean of $|C_q\cap G_q|/|G_q|$ over issues, expressed as a percentage. Compute it from complete candidate sets.
+
+**Table 4. Candidate coverage, localization and evaluation time at a fixed checkpoint [ID].**
+
+| Radius | Mean nodes | Coverage (%) | Hit@10 (%) | Seconds/issue |
+|---|---:|---:|---:|---:|
+| 0 hops | — | — | — | — |
+| 1 hop | — | — | — | — |
+| 2 hops | — | — | — | — |
+| 3 hops | — | — | — | — |
+
+**Result paragraph.** “Increasing the radius from [a] to [b] hops changed mean coverage from [X]% to [Y]% and Hit@10 from [U]% to [V]%. [Explain how the change in accessible targets relates to ranking quality and evaluation time.]” Report the node cap and [fraction of issues reaching it] if relevant. This experiment measures sensitivity to the candidate graph at inference.
+
+### 5.5 Discussion and limitations
+
+Use two short paragraphs. First, interpret the main result in light of candidate coverage and patch size. For the full set of 6,228 issues, 1,360 fixes contain more than ten labels. Even perfect ranking would therefore yield at most 88.43% mean Hit@10. Recompute this bound for any smaller matched set. Keep it separate from measured model scores.
+
+Second, address the manual selection of Python projects, patch edits as a proxy for fault locations and the candidate eligibility differences in §5.1. Explain how each affects the scope of the conclusion. Include a case study only if issue-level predictions support it.
+
+## 6. Conclusion
+
+Write one paragraph of 120–160 words. Restate the evaluation population, give the signed Hit@10 difference and summarize the most informative controlled result. End with one improvement motivated by the evidence, such as a common historical filter or a matched independent scorer. Avoid a second summary of the method.
+
+> **[CONCLUSION — Insert the main finding]**
+>
+> “Across [R] held-out repositories, [primary GAT] achieved [X]% mean Hit@10, compared with [Y]% for [baseline]. [State what the feature or radius comparison establishes.] [Identify the principal limitation and the experiment that would resolve it.]”
+
+## Appendix and completion notes
+
+- **Appendix A — Reproducibility.** List repository membership and exclusions, encoder revisions, run IDs, hyperparameters, seed, hardware and checkpoint selection. Keep the main text independent of notebook and file names.
+- **Appendix B — Supplementary results.** Reserve space for [per-repository Hit@10], [Hit@10 by fix size] and [resource measurements]. If useful, add **[FIGURE A1 — GeoPandas record 127]** with the labeled nodes, candidate membership and observed ranks. Caption it “Candidate inclusion and predicted ranks for the modified definitions in GeoPandas record 127.”
+- **Result entry.** The existing [Results.tex](document/content/Results.tex) contains placeholders for the main comparison, ablations and supplementary tables. When revising the manuscript, align those rows with the evaluated methods and add Table 4 for the radius study. Use [experiment.md](../experiment.md) to distinguish proposed experiments from completed runs.
+- **Final edit.** Fill Table 2 first and reuse its exact comparison in the introduction, abstract and conclusion. Retain §§5.3–5.4 only for experiments with verified results. Remove unused slots, check figure attribution and update cross-references before submission.

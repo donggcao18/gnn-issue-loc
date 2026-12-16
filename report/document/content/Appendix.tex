@@ -1,12 +1,11 @@
-\chapter{Reproducibility Notes}
+\chapter{Reproducibility}
 \label{app:repro}
 \section{Repository membership}
 
-The files \sourcefile{configs/repos/manual_train_59.txt} and
-\sourcefile{configs/repos/manual_eval_9.txt} define the two partitions.
-The manual launcher checks that the combined list has 68 distinct
-repositories. Table~\ref{tab:data} gives the test set. The training set
-below follows the file order.
+We reserve nine repositories for evaluation. These are DVC, GeoPandas,
+Streamlink, NetworkX, pydicom, SQLFluff, Poetry, urllib3 and Shapely.
+The partition files are \sourcefile{manual_train_59.txt} and
+\sourcefile{manual_eval_9.txt} in \sourcefile{configs/repos/}.
 
 \begin{table}[H]
 \caption{Training repositories, read across each row.}
@@ -37,49 +36,117 @@ torchtune & WeasyPrint & \\
 \end{tabularx}
 \end{table}
 
-The initial holdout removes astropy, django, flask, matplotlib, pylint,
-sphinx and xarray. The expected embeddings were absent for mypy, jax,
-scipy and transformers. The additional exclusions in \sourcefile{exclude.txt}
-are ipython, keras, astroid, litellm, yt-dlp, pyomo and conda.
+The initial holdout excludes astropy, django, flask, matplotlib, pylint,
+sphinx and xarray. The available inventory lacks the required embeddings
+for mypy, jax, scipy and transformers. The remaining exclusions are
+ipython, keras, astroid, litellm, yt-dlp, pyomo and conda.
 
 \clearpage
-\section{Reconstructing the evaluation}
+\section{Model and evaluation settings}
 
-The training entry point is \sourcefile{modal.ipynb}. It selects the
-manual training list and pairs it with the held-out list. The dense
-entry point is \sourcefile{dense_retrieval.ipynb}. An empty repository
-override selects the full test list, and a zero issue limit leaves the
-number of records uncapped. The input dataset resides under
-\sourcefile{/data/datasets/Grepo-LFS} on the
-\sourcefile{grepo-data-selective} volume.
+\textbf{Dense encoders.}
+The evaluator uses \sourcefile{microsoft/unixcoder-base} and
+\sourcefile{nomic-ai/CodeRankEmbed}. For UniXcoder, we apply encoder-only
+sequence markers and average hidden states over non-padding tokens.
+For CodeRankEmbed, we prepend a code search instruction to each query
+and encode the node documents without an instruction. Both paths
+normalize the output vectors before ranking. \encoderDetails
+
+\textbf{Graph training.}
+The two manual runs use AdamW with zero weight decay on a Tesla T4.
+The training script initializes the Python, NumPy and PyTorch random
+generators with seed 42. Each head has width 32. Hidden and attention
+dropout are both 0.20. The input and edge dropout settings are 0.05
+and 0.15, respectively. The scoring network has three layers.
 
 \begin{table}[H]
-\caption{Source files governing the experiment.}
+\caption{Manual GAT runs and final checkpoint indices.}
+\label{tab:jobs}
 \small
-\begin{tabularx}{\linewidth}{@{}L{7.1cm}Y@{}}
+\begin{tabularx}{\linewidth}{@{}lYrr@{}}
 \toprule
-File & Responsibility \\
+Run & Job identifier & Issues/update & Epoch index\\
 \midrule
-\sourcefile{tools/modal_pipeline.py} & Split validation, job settings and final evaluation \\
-\sourcefile{tools/dense_retrieval.py} & Dense encoding, historical filtering and top lists \\
-\sourcefile{GNN_Joint_Train/bugloc_data.py} & Issue eligibility and label selection \\
-\sourcefile{GNN_Joint_Train/bugloc_subgraph.py} & Neighborhoods, edge filters and similarities \\
-\sourcefile{GNN_Joint_Train/QAGNN.py} & Attention layers and node scoring \\
-\sourcefile{GNN_Joint_Train/bugloc_query.py} & Pairwise ranking loss \\
-\sourcefile{GNN_Joint_Train/bugloc_trainer.py} & Training and full-label recall \\
+A & \sourcefile{gat_manual_20261214_040029_a96d6c} & 10 & 9\\
+B & \sourcefile{gat_manual_20261214_040346_fea13e} & 1 & 9\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-The preparation manifest records separate counts for GAT and the
-chronological split. The test label statistics use the saved test IDs
-and distinct valid entries in \sourcefile{patch_related_node_ids}. For
-each cutoff, averaging the ratio of the smaller of the cutoff and label
-count to the label count reproduces the theoretical ceilings.
+\textbf{Experimental variants.}
+The feature study in \sourcefile{runs/modal_e7_kaggle.ipynb} uses
+\texttt{woSim} and \texttt{woAnchor} for the two masks in
+Table~\ref{tab:features}. The radius study in
+\sourcefile{runs/modal_e9_kaggle.ipynb} expands both anchor groups
+at the same radius and retains the nearest candidates first when
+the node limit is reached. Ties are resolved by node identifier.
 
-The two configuration records have job suffixes \sourcefile{040029_a96d6c}
-and \sourcefile{040346_fea13e} for A and B respectively. Both belong to
-the manual jobs dated 14 December 2026. The checkpoint metadata identifies
-the final epoch by its zero-based index 9. The dense evaluator stores
-one JSON record per issue. Repository name and issue ID together form
-the join key across methods.
+\textbf{Data verification.}
+The script \sourcefile{report/analysis/summarize.py} combines the
+preparation manifest, saved issue splits and patch labels. It counts
+distinct valid node identifiers for each held-out issue and computes
+the patch-size bound in Equation~\eqref{eq:ceiling}. The training
+count refers to all eligible records before exclusion of issues
+without valid ranking pairs.
+
+\chapter{Supplementary Results}
+\label{app:supplement}
+
+\section{Repository and patch size}
+
+Table~\ref{tab:repos} groups evaluation issues by repository.
+Table~\ref{tab:complexity} groups them by the number of distinct
+modified definitions. The counts refer to the full eligible split.
+The primary graph model is \primaryGAT{} and its retrieval comparator
+is \baselineName.
+
+\begin{table}[H]
+\caption{Mean \hit{10} (\%) by repository.}
+\label{tab:repos}
+\small
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}
+\toprule
+Repository & Eligible & UniXcoder & CodeRankEmbed & GAT A & GAT B\\
+\midrule
+\repoRows
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\caption[Candidate coverage and recall by fix size]{Candidate coverage
+and \hit{10} by number of modified definitions. Scores are percentages.}
+\label{tab:complexity}
+\small
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\toprule
+Definitions & Eligible & Coverage & Retrieval \hit{10} & GAT \hit{10}\\
+\midrule
+\complexityRows
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Computational cost.} \resourceFinding
+
+\clearpage
+\section{Issue-level predictions}
+
+GeoPandas record 127 concerns a spatial join with no matching
+geometries. The query rewrites refer to the empty result and to the
+intersection check. At snapshot index 521, the associated patch maps
+to the three node identifiers 11125, 11126 and 11127. The record
+identifier is local to the dataset.
+
+\begin{figure}[H]
+\reportimage{geopandas-127}{7cm}{GeoPandas record 127}
+  {The three changed definitions with their candidate membership,
+   retrieval ranks and graph ranks. Mark definitions absent from the
+   candidate set separately from those ranked below ten.}
+\caption[Candidate membership and ranks for GeoPandas record 127]{Candidate
+membership and predicted ranks for the three modified definitions in
+GeoPandas record 127.}
+\label{fig:case}
+\end{figure}
+
+\caseFinding

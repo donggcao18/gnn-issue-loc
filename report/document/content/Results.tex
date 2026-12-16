@@ -1,72 +1,74 @@
-% All performance tables for Chapter 5. Replace each \pending with a number.
-% Use percentages (e.g. 35.20) without a percent sign. For changes, use
-% percentage points. Remove a method's row if it is outside the final study.
-\newcommand{\pending}{\textcolor{ink!65}{\textemdash}}
+% All results and prose placeholders. Replace each \slot{...} with its value
+% or sentence. Replace table dashes with percentages without the percent sign.
+% Use matched (repository, issue ID) pairs for all headline comparisons.
+\newcommand{\pending}{\textcolor{ink!62}{\textemdash}}
+\newcommand{\slot}[1]{\textcolor{teal}{\textsf{\small[#1]}}}
+\newcommand{\matchedN}{\slot{issue count}}
+\newcommand{\missingN}{\slot{missing records by method}}
+\newcommand{\primaryGAT}{GAT~\slot{A/B}}
+\newcommand{\baselineName}{\slot{retrieval baseline}}
+\newcommand{\primaryScore}{\slot{GAT score}}
+\newcommand{\baselineScore}{\slot{baseline score}}
+\newcommand{\scoreGap}{\slot{signed difference}}
+\newcommand{\headlineResult}{%
+  On \matchedN{} matched issues, \primaryGAT{} achieved \primaryScore\%
+  mean \hit{10}, compared with \baselineScore\% for \baselineName.}
+\newcommand{\introResult}{\slot{Main finding on held-out repositories.}}
+\newcommand{\abstractFinding}{\slot{Principal finding from the ablation or radius study.}}
+\newcommand{\cutoffFinding}{\slot{Relative performance across cutoffs or repositories.}}
+\newcommand{\conclusionFinding}{\slot{Interpretation of the performance gap and the strongest supporting result.}}
 
-% Method | supervision | Hit@1 | Hit@5 | Hit@10 | Hit@20
+% Main table. Insert \primaryScore and \baselineScore in the relevant
+% Hit@10 cells after identifying the primary run and retrieval comparator.
 \newcommand{\mainRows}{%
-BM25 & None & \pending & \pending & \pending & \pending\\
-UniXcoder & Frozen & \pending & \pending & \pending & \pending\\
-CodeRankEmbed & Frozen & \pending & \pending & \pending & \pending\\
-Qwen3-Embedding-8B & Frozen & \pending & \pending & \pending & \pending\\
+UniXcoder & \pending & \pending & \pending & \pending\\
+CodeRankEmbed & \pending & \pending & \pending & \pending\\
 \midrule
-GAT A & Supervised & \pending & \pending & \pending & \pending\\
-GAT B & Supervised & \pending & \pending & \pending & \pending\\
-}
-
-% Repository | issues | BM25 | UniXcoder | CodeRankEmbed | Qwen3 | GAT
-% Use the same GAT configuration for the whole table.
-\newcommand{\repoRows}{%
-DVC & 1,102 & \pending & \pending & \pending & \pending & \pending\\
-GeoPandas & 578 & \pending & \pending & \pending & \pending & \pending\\
-Streamlink & 820 & \pending & \pending & \pending & \pending & \pending\\
-NetworkX & 980 & \pending & \pending & \pending & \pending & \pending\\
-pydicom & 276 & \pending & \pending & \pending & \pending & \pending\\
-SQLFluff & 1,437 & \pending & \pending & \pending & \pending & \pending\\
-Poetry & 460 & \pending & \pending & \pending & \pending & \pending\\
-urllib3 & 336 & \pending & \pending & \pending & \pending & \pending\\
-Shapely & 239 & \pending & \pending & \pending & \pending & \pending\\
-\midrule
-Issue mean & 6,228 & \pending & \pending & \pending & \pending & \pending\\
-Repo mean & 9 repos & \pending & \pending & \pending & \pending & \pending\\
-}
-
-% Scorer | Hit@1 | Hit@5 | Hit@10 | Hit@20
-\newcommand{\controlledRows}{%
-Qwen3 similarity & \pending & \pending & \pending & \pending\\
-Feature-only MLP & \pending & \pending & \pending & \pending\\
-GCN & \pending & \pending & \pending & \pending\\
-GraphSAGE & \pending & \pending & \pending & \pending\\
-GAT & \pending & \pending & \pending & \pending\\
-GATv2 & \pending & \pending & \pending & \pending\\
-}
-
-% Variant | Hit@5 | Hit@10 | Hit@20 | change in Hit@10 (pp)
-\newcommand{\ablationRows}{%
-Full GAT & \pending & \pending & \pending & 0.00\\
-Without similarity features & \pending & \pending & \pending & \pending\\
-Without anchor indicator & \pending & \pending & \pending & \pending\\
-Without containment edges & \pending & \pending & \pending & \pending\\
-Without call edges & \pending & \pending & \pending & \pending\\
-Without inheritance edges & \pending & \pending & \pending & \pending\\
-}
-
-% Label count | test issues | coverage | dense Hit@10 | GAT Hit@10 | change (pp)
-\newcommand{\complexityRows}{%
-1 & 1,435 & \pending & \pending & \pending & \pending\\
-2--3 & 1,672 & \pending & \pending & \pending & \pending\\
-4--5 & 841 & \pending & \pending & \pending & \pending\\
-6 or more & 2,280 & \pending & \pending & \pending & \pending\\
-\midrule
-Overall & 6,228 & \pending & \pending & \pending & \pending\\
-}
-
-% Method | indexing / encoding time | training time | ranking ms/issue | peak GiB
-\newcommand{\costRows}{%
-BM25 & \pending & N/A & \pending & N/A\\
-UniXcoder & \pending & N/A & \pending & \pending\\
-CodeRankEmbed & \pending & N/A & \pending & \pending\\
-Qwen3 & \pending & N/A & \pending & \pending\\
 GAT A & \pending & \pending & \pending & \pending\\
 GAT B & \pending & \pending & \pending & \pending\\
 }
+
+% E7. Last column = variant Hit@10 minus reference Hit@10 (percentage points).
+\newcommand{\featureReference}{\slot{reference configuration}}
+\newcommand{\ablationRows}{%
+Full GAT & \pending & \pending & \pending & Reference\\
+Without similarity features & \pending & \pending & \pending & \pending\\
+Without anchor indicator & \pending & \pending & \pending & \pending\\
+}
+\newcommand{\featureFinding}{\slot{Signed effects of removing each feature group and their relative magnitude.}}
+
+% E9. Radius, mean nodes, coverage (%), Hit@10 (%) and seconds per issue.
+\newcommand{\radiusCheckpoint}{\slot{checkpoint ID}}
+\newcommand{\radiusRows}{%
+0 & \pending & \pending & \pending & \pending\\
+1 & \pending & \pending & \pending & \pending\\
+2 & \pending & \pending & \pending & \pending\\
+3 & \pending & \pending & \pending & \pending\\
+}
+\newcommand{\radiusFinding}{\slot{Changes in coverage, Hit@10 and evaluation time with radius.}}
+\newcommand{\capFinding}{\slot{Fraction of issues reaching the node limit at each radius.}}
+
+% Supplementary tables. Counts describe the full eligible evaluation set.
+% Repository, eligible issues, UniXcoder, CodeRankEmbed, GAT A, GAT B.
+\newcommand{\repoRows}{%
+DVC & 1,102 & \pending & \pending & \pending & \pending\\
+GeoPandas & 578 & \pending & \pending & \pending & \pending\\
+Streamlink & 820 & \pending & \pending & \pending & \pending\\
+NetworkX & 980 & \pending & \pending & \pending & \pending\\
+pydicom & 276 & \pending & \pending & \pending & \pending\\
+SQLFluff & 1,437 & \pending & \pending & \pending & \pending\\
+Poetry & 460 & \pending & \pending & \pending & \pending\\
+urllib3 & 336 & \pending & \pending & \pending & \pending\\
+Shapely & 239 & \pending & \pending & \pending & \pending\\
+}
+
+% Label count, eligible issues, coverage, baseline Hit@10, GAT Hit@10.
+\newcommand{\complexityRows}{%
+1 & 1,435 & \pending & \pending & \pending\\
+2--3 & 1,672 & \pending & \pending & \pending\\
+4--5 & 841 & \pending & \pending & \pending\\
+6 or more & 2,280 & \pending & \pending & \pending\\
+}
+\newcommand{\resourceFinding}{\slot{Hardware, training time, encoding time and peak GPU memory per method.}}
+\newcommand{\caseFinding}{\slot{Candidate membership and ranks of the three modified definitions.}}
+\newcommand{\encoderDetails}{\slot{Encoder revisions, token limits and inference batch sizes.}}

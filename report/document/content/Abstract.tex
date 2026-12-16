@@ -1,23 +1,19 @@
 \chapter*{Abstract}
 \markboth{Abstract}{}
-A bug report can describe an operation precisely while leaving the responsible
-function unnamed. We study how to rank likely edit locations in Python
-repositories absent from supervised training. Using GREPO, we construct a
-repository-disjoint split of 15,570 eligible training issues from 59
-repositories and 6,228 test issues from nine other repositories. Our
-pipeline starts from candidate locations associated with an issue and
-uses a graph attention network to score neighboring definitions. We
-compare this approach with direct retrieval from the historical code
-snapshot and define controls for separating the effects of candidate
-selection, node features and learned message passing.
-
-Our evaluation measures the fraction of each patch recovered within a
-fixed inspection budget. Among the held-out issues, 1,360 have more
-than ten labeled nodes. Even an ideal ranking of all labels therefore
-has a mean recall ceiling of 88.43\% at ten predictions. We use this
-bound and candidate coverage to distinguish limits imposed by patch
-size from errors introduced by retrieval and ranking.
+Repository-level bug localization aims to identify the code entities
+that require modification to resolve a reported defect. We investigate
+whether graph-based reranking improves function- and class-level
+localization on Python repositories excluded from supervised training.
+Using GREPO, we construct a repository-disjoint split comprising 15,570
+training issues from 59 repositories and 6,228 evaluation issues from
+nine repositories. We compare two frozen code encoders that rank
+definitions by textual similarity with a graph attention network that
+scores neighborhoods of issue-specific anchors. We measure the fraction
+of modified definitions recovered among the first ten predictions for
+each issue. \headlineResult{} \abstractFinding{}
+The analysis distinguishes the availability of modified definitions in
+the candidate graph from their positions in the final ranking.
 
 \bigskip
-\noindent\textbf{Keywords}\quad Bug localization, graph attention, code retrieval,
-GREPO.
+\noindent\textbf{Keywords}\quad Bug localization, code retrieval,
+graph attention networks, GREPO.

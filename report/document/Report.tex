@@ -14,16 +14,25 @@
 \input{includes/document-header}
 \clearpage
 \input{content/Abstract}
+\begingroup
+\setlength{\parskip}{0pt}
+\small
 \tableofcontents
+\endgroup
 \clearpage
 \phantomsection
 \addcontentsline{toc}{chapter}{List of Figures}
 \listoffigures
-\clearpage
+\begingroup
+\let\clearpage\relax
+\vspace{1.5em}
 \phantomsection
 \addcontentsline{toc}{chapter}{List of Tables}
 \listoftables
+\markboth{Figures and Tables}{Figures and Tables}
+\endgroup
 \mainmatter
+\linespread{1.06}\selectfont
 \input{content/Chapter1}
 \input{content/Chapter2}
 \input{content/Chapter3}
@@ -33,6 +42,7 @@
 \appendix
 \input{content/Appendix}
 \backmatter
+\linespread{1}\selectfont
 \clearpage
 \phantomsection
 \addcontentsline{toc}{chapter}{Bibliography}

@@ -45,7 +45,7 @@
             </div>
           </div>
           <div class="foot">
-            <b>01 / 20</b>
+            <b>01 / 21</b>
           </div>
         </section>
         <!-- ==================== SLIDE 2: Motivation ==================== -->
@@ -101,7 +101,7 @@
             repository down to the few entities most likely to need a change.
           </p>
           <div class="foot">
-            <b>02 / 20</b>
+            <b>02 / 21</b>
           </div>
         </section>
         <!-- ==================== SLIDE 3: Problem overview ==================== -->
@@ -146,7 +146,7 @@
             short ranked list of candidate functions or classes.
           </p>
           <div class="foot">
-            <b>03 / 20</b>
+            <b>03 / 21</b>
           </div>
         </section>
         <!-- ==================== SLIDE 4: Problem formulation ==================== -->
@@ -320,7 +320,7 @@
             </p>
           </div>
           <div class="foot">
-            <b>04 / 20</b>
+            <b>04 / 21</b>
           </div>
         </section>
         <!-- ==================== SLIDE 5: Graph representation ==================== -->
@@ -386,7 +386,7 @@
             nodes.
           </p>
           <div class="foot">
-            <b>05 / 20</b>
+            <b>05 / 21</b>
           </div>
         </section>
         <!-- ==================== SLIDE 6: Single-commit graph ==================== -->
@@ -444,7 +444,7 @@
             </div>
           </div>
           <div class="foot">
-            <b>06 / 20</b>
+            <b>06 / 21</b>
           </div>
         </section>
         <!-- ==================== SLIDE 7: Temporal graph ==================== -->
@@ -689,7 +689,7 @@
             (<b>~19× fewer</b>).
           </p>
           <div class="foot">
-            <b>07 / 20</b>
+            <b>07 / 21</b>
           </div>
         </section>
         <!-- ==================== SLIDE 8: Dataset pipeline ==================== -->
@@ -752,7 +752,7 @@
             </div>
           </div>
           <div class="foot">
-            <b>08 / 20</b>
+            <b>08 / 21</b>
           </div>
         </section>
         <!-- ==================== SLIDE 9: Learning examples ==================== -->
@@ -1014,7 +1014,7 @@
             labeled K-hop subgraph — ready for GNN ranking.
           </p>
           <div class="foot">
-            <b>09 / 20</b>
+            <b>09 / 21</b>
           </div>
         </section>
         <section class="slide new-slide method-slide" aria-label="Slide 10: From an issue to ranked code">
@@ -1065,7 +1065,7 @@
             <b>Roadmap:</b> find starting points, follow their neighbors, then rank the resulting
             candidates.
           </p>
-          <div class="foot"><b>10 / 20</b></div>
+          <div class="foot"><b>10 / 21</b></div>
         </section>
         <section
           class="slide new-slide method-slide"
@@ -1124,7 +1124,7 @@
           <p class="insight">
             <b>Intuition:</b> expansion brings in <b>parse</b> even though the issue text never named it.
           </p>
-          <div class="foot"><b>11 / 20</b></div>
+          <div class="foot"><b>11 / 21</b></div>
         </section>
         <section
           class="slide new-slide method-slide"
@@ -1187,7 +1187,7 @@
             <b>Attention:</b> the model can learn to give relevant incoming evidence more weight and raise
             the score of <b>parse</b>.
           </p>
-          <div class="foot"><b>12 / 20</b></div>
+          <div class="foot"><b>12 / 21</b></div>
         </section>
         <section
           class="slide new-slide method-slide training-slide"
@@ -1235,384 +1235,26 @@
             <b>Supervision:</b> the model learns to rank patched definitions above other candidates in the
             same graph.
           </p>
-          <div class="foot"><b>13 / 20</b></div>
+          <div class="foot"><b>13 / 21</b></div>
         </section>
-        <section
-          class="slide new-slide"
-          aria-label="Slide 14: Evaluate on repositories unseen during training"
-        >
-          <div class="top"><span>05 · Experiments &amp; Results</span></div>
-          <div class="heading">
-            <p class="kicker">Dataset &amp; evaluation</p>
-            <h2>Evaluate on repositories unseen during training</h2>
-          </div>
-          <div class="new-body">
-            <div class="new-grid three">
-              <div class="new-card">
-                <h3>GREPO source</h3>
-                <p>47,294 tasks across 86 Python repositories; a 68-project subset forms this benchmark.</p>
-              </div>
-              <div class="new-card">
-                <h3>Training</h3>
-                <p><strong>59 projects</strong><br />15,570 eligible issues</p>
-              </div>
-              <div class="new-card">
-                <h3>Held-out test</h3>
-                <p><strong>9 projects</strong><br />6,228 issues</p>
-              </div>
-            </div>
-            <div class="new-grid two">
-              <div class="new-card">
-                <h3>Hit@K</h3>
-                <p>
-                  Mean per-issue fraction of modified definitions recovered in the top K; partial recovery
-                  receives partial credit.
-                </p>
-              </div>
-              <div class="new-card">
-                <h3>Candidate coverage</h3>
-                <p>
-                  The same fraction measured before ranking. Omitted targets remain in the denominator of
-                  both metrics.
-                </p>
-              </div>
-            </div>
-            <p class="new-note">
-              Baselines: BM25 (sparse); UniXcoder, CodeSage and CodeRankEmbed (frozen dense). GAT reference:
-              batch 10, LR 10⁻⁴, 10 epochs, K = 1.
-            </p>
-          </div>
-          <p class="insight">
-            <b>Interpretation:</b> Hit@K is mean recall per issue, not a binary any-hit rate.
-          </p>
-          <div class="foot"><b>14 / 20</b></div>
-        </section>
-        <section class="slide new-slide" aria-label="Slide 15: GAT leads across all ranking cutoffs">
-          <div class="top"><span>05 · Experiments &amp; Results</span></div>
-          <div class="heading">
-            <p class="kicker">Baseline comparison</p>
-            <h2>GAT leads across all ranking cutoffs</h2>
-          </div>
-          <div class="new-body">
-            <div class="new-grid two">
-              <div>
-                <table class="results-table">
-                  <thead>
-                    <tr>
-                      <th>Method</th>
-                      <th>Hit@1</th>
-                      <th>Hit@5</th>
-                      <th>Hit@10</th>
-                      <th>Hit@20</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>BM25</td>
-                      <td>2.21</td>
-                      <td>9.38</td>
-                      <td>10.20</td>
-                      <td>11.97</td>
-                    </tr>
-                    <tr>
-                      <td>UniXcoder</td>
-                      <td>3.83</td>
-                      <td>11.10</td>
-                      <td>16.53</td>
-                      <td>23.51</td>
-                    </tr>
-                    <tr>
-                      <td>CodeSage</td>
-                      <td>5.99</td>
-                      <td>17.78</td>
-                      <td>24.90</td>
-                      <td>32.90</td>
-                    </tr>
-                    <tr>
-                      <td>CodeRankEmbed</td>
-                      <td>10.14</td>
-                      <td>23.12</td>
-                      <td>29.51</td>
-                      <td>36.88</td>
-                    </tr>
-                    <tr>
-                      <td><b>GAT</b></td>
-                      <td><b>12.39</b></td>
-                      <td><b>29.64</b></td>
-                      <td><b>37.94</b></td>
-                      <td><b>45.89</b></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <div>
-                <svg
-                  class="bars"
-                  viewBox="0 0 480 205"
-                  role="img"
-                  aria-label="Grouped bar chart of Hit at 1, 5, 10 and 20 by method"
-                >
-                  <rect x="45" y="158.37" width="12" height="6.63" fill="#b7bbc0" />
-                  <rect x="150" y="136.86" width="12" height="28.14" fill="#b7bbc0" />
-                  <rect x="255" y="134.4" width="12" height="30.599999999999998" fill="#b7bbc0" />
-                  <rect x="360" y="129.09" width="12" height="35.910000000000004" fill="#b7bbc0" />
-                  <rect x="60" y="153.51" width="12" height="11.49" fill="#8d99a7" />
-                  <rect x="165" y="131.7" width="12" height="33.3" fill="#8d99a7" />
-                  <rect x="270" y="115.41" width="12" height="49.59" fill="#8d99a7" />
-                  <rect x="375" y="94.47" width="12" height="70.53" fill="#8d99a7" />
-                  <rect x="75" y="147.03" width="12" height="17.97" fill="#64748b" />
-                  <rect x="180" y="111.66" width="12" height="53.34" fill="#64748b" />
-                  <rect
-                    x="285"
-                    y="90.30000000000001"
-                    width="12"
-                    height="74.69999999999999"
-                    fill="#64748b"
-                  />
-                  <rect
-                    x="390"
-                    y="66.30000000000001"
-                    width="12"
-                    height="98.69999999999999"
-                    fill="#64748b"
-                  />
-                  <rect x="90" y="134.57999999999998" width="12" height="30.42" fill="#83a5eb" />
-                  <rect x="195" y="95.64" width="12" height="69.36" fill="#83a5eb" />
-                  <rect x="300" y="76.47" width="12" height="88.53" fill="#83a5eb" />
-                  <rect
-                    x="405"
-                    y="54.359999999999985"
-                    width="12"
-                    height="110.64000000000001"
-                    fill="#83a5eb"
-                  />
-                  <rect x="105" y="127.83" width="12" height="37.17" fill="#1d4ed8" />
-                  <rect x="210" y="76.08" width="12" height="88.92" fill="#1d4ed8" />
-                  <rect x="315" y="51.18000000000001" width="12" height="113.82" fill="#1d4ed8" />
-                  <rect
-                    x="420"
-                    y="27.329999999999984"
-                    width="12"
-                    height="137.67000000000002"
-                    fill="#1d4ed8"
-                  />
-                  <text x="75" y="188" text-anchor="middle" font-family="DeckSans" font-size="13">
-                    Hit@1
-                  </text>
-                  <text x="180" y="188" text-anchor="middle" font-family="DeckSans" font-size="13">
-                    Hit@5
-                  </text>
-                  <text x="285" y="188" text-anchor="middle" font-family="DeckSans" font-size="13">
-                    Hit@10
-                  </text>
-                  <text x="390" y="188" text-anchor="middle" font-family="DeckSans" font-size="13">
-                    Hit@20
-                  </text>
-                </svg>
-                <p class="small">Bars follow table order; blue denotes GAT.</p>
-              </div>
-            </div>
-            <p class="new-note">
-              <b>+8.43 pp</b> at Hit@10 and <b>+9.01 pp</b> at Hit@20 over CodeRankEmbed.
-            </p>
-            <p class="small">
-              Complete pipeline comparison: encoder, supervision and candidate sets differ; saved GAT runs
-              disabled strict temporal filtering.
-            </p>
-          </div>
-          <p class="insight">
-            <b>Result:</b> the complete GAT pipeline recovers 37.94% of modified definitions at rank 10.
-          </p>
-          <div class="foot"><b>15 / 20</b></div>
-        </section>
-        <section class="slide new-slide" aria-label="Slide 16: Each signal improves ranking">
-          <div class="top"><span>05 · Experiments &amp; Results</span></div>
-          <div class="heading">
-            <p class="kicker">Component contributions</p>
-            <h2>Each signal improves ranking</h2>
-          </div>
-          <div class="new-body">
-            <div class="new-grid two">
-              <div>
-                <table class="results-table">
-                  <thead>
-                    <tr>
-                      <th>Variant</th>
-                      <th>Hit@10</th>
-                      <th>Δ vs full</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>Full GAT</td>
-                      <td>37.94%</td>
-                      <td>Reference</td>
-                    </tr>
-                    <tr>
-                      <td>No anchor indicator</td>
-                      <td>32.30%</td>
-                      <td>−5.64 pp</td>
-                    </tr>
-                    <tr>
-                      <td>No edge types</td>
-                      <td>33.23%</td>
-                      <td>−4.71 pp</td>
-                    </tr>
-                    <tr>
-                      <td>No similarity features</td>
-                      <td>33.38%</td>
-                      <td>−4.56 pp</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <div>
-                <svg
-                  class="abl-bars"
-                  viewBox="0 0 500 190"
-                  role="img"
-                  aria-label="Hit at 10 for full GAT and ablations"
-                >
-                  <rect x="5" y="8" width="417.34" height="25" fill="#1d4ed8" />
-                  <text x="429.34" y="26" font-family="DeckSans" font-size="15">37.94%</text>
-                  <rect x="5" y="53" width="355.29999999999995" height="25" fill="#d9480f" />
-                  <text x="367.29999999999995" y="71" font-family="DeckSans" font-size="15">32.30%</text>
-                  <rect x="5" y="98" width="365.53" height="25" fill="#d9480f" />
-                  <text x="377.53" y="116" font-family="DeckSans" font-size="15">33.23%</text>
-                  <rect x="5" y="143" width="367.18" height="25" fill="#d9480f" />
-                  <text x="379.18" y="161" font-family="DeckSans" font-size="15">33.38%</text>
-                </svg>
-              </div>
-            </div>
-            <div class="new-grid two">
-              <div class="new-card">
-                <h3>Largest Hit@10 drop</h3>
-                <p>Removing anchor membership costs <b>5.64 pp</b>.</p>
-              </div>
-              <div class="new-card">
-                <h3>Largest Hit@1 drop</h3>
-                <p>Removing similarity lowers Hit@1 from <b>12.39% to 6.77%</b>.</p>
-              </div>
-            </div>
-          </div>
-          <p class="insight">
-            <b>Same candidates:</b> coverage remains 70.49% for every ablation, so the differences reflect
-            ranking quality.
-          </p>
-          <div class="foot"><b>16 / 20</b></div>
-        </section>
-        <section class="slide new-slide" aria-label="Slide 17: One hop balances coverage, ranking and cost">
-          <div class="top"><span>05 · Experiments &amp; Results</span></div>
-          <div class="heading">
-            <p class="kicker">Radius &amp; hyperparameters</p>
-            <h2>One hop balances coverage, ranking and cost</h2>
-          </div>
-          <div class="new-body">
-            <div class="new-grid two">
-              <div>
-                <h3>K-hop radius trade-off</h3>
-                <table class="results-table">
-                  <thead>
-                    <tr>
-                      <th>K</th>
-                      <th>Coverage %</th>
-                      <th>Hit@10 %</th>
-                      <th>GiB</th>
-                      <th>s/issue</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>0</td>
-                      <td>48.81</td>
-                      <td>32.07</td>
-                      <td>0.21</td>
-                      <td>0.018</td>
-                    </tr>
-                    <tr>
-                      <td>1</td>
-                      <td>70.49</td>
-                      <td>37.86</td>
-                      <td>2.52</td>
-                      <td>0.026</td>
-                    </tr>
-                    <tr>
-                      <td>2</td>
-                      <td>85.76</td>
-                      <td>36.60</td>
-                      <td>3.85</td>
-                      <td>0.250</td>
-                    </tr>
-                    <tr>
-                      <td>3</td>
-                      <td>91.16</td>
-                      <td>36.29</td>
-                      <td>3.85</td>
-                      <td>0.762</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <p class="small">80k-node cap reached by 4.51% at K=2 and 42.18% at K=3.</p>
-              </div>
-              <div>
-                <h3>Hyperparameter sensitivity</h3>
-                <table class="results-table">
-                  <thead>
-                    <tr>
-                      <th>Learning rate (batch 10)</th>
-                      <th>Hit@10</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>1e−4</td>
-                      <td>37.87%</td>
-                    </tr>
-                    <tr>
-                      <td>5e−5</td>
-                      <td>37.14%</td>
-                    </tr>
-                    <tr>
-                      <td>1e−5</td>
-                      <td>32.42%</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <table class="results-table">
-                  <thead>
-                    <tr>
-                      <th>Batch (LR 1e−4)</th>
-                      <th>Hit@10</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>1</td>
-                      <td>37.80%</td>
-                    </tr>
-                    <tr>
-                      <td>5</td>
-                      <td>37.86%</td>
-                    </tr>
-                    <tr>
-                      <td>10</td>
-                      <td>37.87%</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <p class="small">
-                  Batch 5 Hit@1: 12.57%. Spread: 0.07 pp. Tuning run 37.87%; separate main run 37.94%.
-                </p>
-              </div>
-            </div>
-          </div>
-          <p class="insight">
-            <b>K = 1:</b> coverage rises 21.68 pp over K = 0; larger neighborhoods may dilute attention and
-            cost roughly 10–30× more time.
-          </p>
-          <div class="foot"><b>17 / 20</b></div>
-        </section>
-        <section class="slide new-slide" aria-label="Slide 18: What the results can and cannot establish">
+<section class="slide new-slide academic" aria-label="Slide 14: Repository-disjoint evaluation protocol"><div class="top"><span>05 · Experiments &amp; Results</span></div><div class="heading"><p class="kicker">Dataset &amp; evaluation</p><h2>Repository-disjoint evaluation protocol</h2></div><div class="academic-body"><div class="acad-two"><div><div class="academic-caption">Table 1: Dataset split; evaluation n = 6,228 issues.</div><table class="booktabs"><thead><tr><th>Partition</th><th>Repositories</th><th>Eligible issues</th></tr></thead><tbody><tr><td>Training</td><td>59</td><td>15,570</td></tr><tr><td>Evaluation</td><td>9</td><td>6,228</td></tr><tr><td>Total</td><td>68</td><td>21,798</td></tr></tbody></table><h3>Baselines &amp; reference configuration</h3><p>Sparse: BM25<br>Frozen dense: UniXcoder, CodeSage, CodeRankEmbed<br>Graph: GAT, batch size 10, learning rate 10⁻⁴, 10 epochs, 1 hop.</p></div><div><h3>Formal metric definitions</h3><p>For issue <i>q</i>, let G<sub>q</sub> be its modified definitions, P<sub>q,K</sub> its top-K predictions, and C<sub>q</sub> its candidates.</p><p class="formula">Hit@K = (100 / N) Σ<sub>q</sub> |P<sub>q,K</sub> ∩ G<sub>q</sub>| / |G<sub>q</sub>|</p><p class="formula">Coverage = (100 / N) Σ<sub>q</sub> |C<sub>q</sub> ∩ G<sub>q</sub>| / |G<sub>q</sub>|</p><p>Both average per-issue recall over N = 6,228; omitted targets remain in the denominator.</p></div></div></div><div class="foot"><b>14 / 21</b></div></section>
+<section class="slide new-slide academic" aria-label="Slide 15: Comparison against sparse and dense baselines"><div class="top"><span>05 · Experiments &amp; Results</span></div><div class="heading"><p class="kicker">Main comparison</p><h2>Comparison against sparse and dense baselines</h2></div><div class="academic-body"><div class="acad-two wide-left"><div><div class="academic-caption">Table 2: Mean per-issue recall (%); n = 6,228.</div><table class="booktabs"><thead><tr><th>Approach</th><th>Method</th><th>Hit@1</th><th>Hit@5</th><th>Hit@10</th><th>Hit@20</th></tr></thead><tbody><tr><td>Sparse</td><td>BM25</td><td>2.21</td><td>9.38</td><td>10.20</td><td>11.97</td></tr><tr><td>Dense</td><td>UniXcoder</td><td>3.83</td><td>11.10</td><td>16.53</td><td>23.51</td></tr><tr><td>Dense</td><td>CodeRankEmbed</td><td>10.14</td><td>23.12</td><td>29.51</td><td>36.88</td></tr><tr><td>Dense</td><td>CodeSage</td><td>5.99</td><td>17.78</td><td>24.90</td><td>32.90</td></tr><tr><td>Graph</td><td>GAT (BS 10, LR 10⁻⁴)</td><td><b>12.39</b></td><td><b>29.64</b></td><td><b>37.94</b></td><td><b>45.89</b></td></tr><tr class="summary"><td>GAT − CodeRankEmbed (pp)</td><td></td><td>+2.25</td><td>+6.52</td><td>+8.43</td><td>+9.01</td></tr></tbody></table></div><figure><svg class="academic-plot" viewBox="0 0 500 275" role="img" aria-label="Mean recall (%) by Cutoff K"><rect width="500" height="275" fill="white"/><path d="M54 190.0H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="194.0" text-anchor="end">0</text><path d="M54 155.6H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="159.6" text-anchor="end">10</text><path d="M54 121.2H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="125.2" text-anchor="end">20</text><path d="M54 86.8H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="90.8" text-anchor="end">30</text><path d="M54 52.400000000000006H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="56.400000000000006" text-anchor="end">40</text><path d="M54 18.0H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="22.0" text-anchor="end">50</text><path d="M54 18V190H485" fill="none" stroke="#374151"/><text x="69.0" y="207" text-anchor="middle">1</text><text x="153.42105263157896" y="207" text-anchor="middle">5</text><text x="258.9473684210526" y="207" text-anchor="middle">10</text><text x="470.0" y="207" text-anchor="middle">20</text><text x="270" y="226" text-anchor="middle">Top-K cutoff (K)</text><text transform="translate(13 105) rotate(-90)" text-anchor="middle">Mean recall (%)</text><polyline points="69.0,147.3784 153.42105263157896,88.0384 258.9473684210526,59.4864 470.0,32.13839999999999" fill="none" stroke="#164e7a" stroke-width="2"/><circle cx="69.0" cy="147.3784" r="3" fill="#164e7a"/><circle cx="153.42105263157896" cy="88.0384" r="3" fill="#164e7a"/><circle cx="258.9473684210526" cy="59.4864" r="3" fill="#164e7a"/><circle cx="470.0" cy="32.13839999999999" r="3" fill="#164e7a"/><path d="M55 251h18" stroke="#164e7a" stroke-width="2"/><text x="78" y="255">GAT</text><polyline points="69.0,155.1184 153.42105263157896,110.46719999999999 258.9473684210526,88.48559999999999 470.0,63.13279999999999" fill="none" stroke="#a33b24" stroke-width="2" stroke-dasharray="5 3"/><circle cx="69.0" cy="155.1184" r="3" fill="#a33b24"/><circle cx="153.42105263157896" cy="110.46719999999999" r="3" fill="#a33b24"/><circle cx="258.9473684210526" cy="88.48559999999999" r="3" fill="#a33b24"/><circle cx="470.0" cy="63.13279999999999" r="3" fill="#a33b24"/><path d="M200 251h18" stroke="#a33b24" stroke-width="2"/><text x="223" y="255">CodeRankEmbed</text><polyline points="69.0,169.3944 153.42105263157896,128.83679999999998 258.9473684210526,104.344 470.0,76.82400000000001" fill="none" stroke="#54804a" stroke-width="2"/><circle cx="69.0" cy="169.3944" r="3" fill="#54804a"/><circle cx="153.42105263157896" cy="128.83679999999998" r="3" fill="#54804a"/><circle cx="258.9473684210526" cy="104.344" r="3" fill="#54804a"/><circle cx="470.0" cy="76.82400000000001" r="3" fill="#54804a"/><path d="M345 251h18" stroke="#54804a" stroke-width="2"/><text x="368" y="255">CodeSage</text><polyline points="69.0,176.8248 153.42105263157896,151.816 258.9473684210526,133.1368 470.0,109.1256" fill="none" stroke="#78628c" stroke-width="2" stroke-dasharray="5 3"/><circle cx="69.0" cy="176.8248" r="3" fill="#78628c"/><circle cx="153.42105263157896" cy="151.816" r="3" fill="#78628c"/><circle cx="258.9473684210526" cy="133.1368" r="3" fill="#78628c"/><circle cx="470.0" cy="109.1256" r="3" fill="#78628c"/><path d="M55 264h18" stroke="#78628c" stroke-width="2"/><text x="78" y="268">UniXcoder</text><polyline points="69.0,182.3976 153.42105263157896,157.7328 258.9473684210526,154.912 470.0,148.82319999999999" fill="none" stroke="#7b6b4d" stroke-width="2"/><circle cx="69.0" cy="182.3976" r="3" fill="#7b6b4d"/><circle cx="153.42105263157896" cy="157.7328" r="3" fill="#7b6b4d"/><circle cx="258.9473684210526" cy="154.912" r="3" fill="#7b6b4d"/><circle cx="470.0" cy="148.82319999999999" r="3" fill="#7b6b4d"/><path d="M200 264h18" stroke="#7b6b4d" stroke-width="2"/><text x="223" y="268">BM25</text></svg><figcaption>Mean recall across ranking cutoffs.</figcaption></figure></div><p class="academic-note">Comparisons cover complete pipelines with different encoders, supervision and candidate pools. Saved GAT runs disabled strict temporal filtering.</p></div><div class="foot"><b>15 / 21</b></div></section>
+<section class="slide new-slide academic" aria-label="Slide 16: Contribution of features and edge types"><div class="top"><span>05 · Experiments &amp; Results</span></div><div class="heading"><p class="kicker">Ablation study</p><h2>Contribution of features and edge types</h2></div><div class="academic-body"><div class="acad-two wide-left"><div><div class="academic-caption">Table 3: Feature and edge ablations (%); n = 6,228.</div><table class="booktabs"><thead><tr><th>Variant</th><th>Hit@1</th><th>Hit@5</th><th>Hit@10</th><th>Hit@20</th><th>ΔHit@10 (pp)</th></tr></thead><tbody><tr><td>Full GAT</td><td><b>12.39</b></td><td><b>29.64</b></td><td><b>37.94</b></td><td><b>45.89</b></td><td>Ref.</td></tr><tr><td>woAnchor</td><td>10.14</td><td>25.02</td><td>32.30</td><td>39.45</td><td>−5.64</td></tr><tr><td>woSimilarity</td><td>6.77</td><td>23.27</td><td>33.38</td><td>43.17</td><td>−4.56</td></tr><tr><td>woEdgeType</td><td>8.53</td><td>24.26</td><td>33.23</td><td>42.37</td><td>−4.71</td></tr></tbody></table><p class="academic-note">Candidate coverage is 70.49% for all four runs.</p></div><figure><svg class="academic-plot" viewBox="0 0 500 275" role="img" aria-label="Mean recall (%) by Variant"><rect width="500" height="275" fill="white"/><path d="M54 190.0H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="194.0" text-anchor="end">0</text><path d="M54 155.6H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="159.6" text-anchor="end">10</text><path d="M54 121.2H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="125.2" text-anchor="end">20</text><path d="M54 86.8H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="90.8" text-anchor="end">30</text><path d="M54 52.400000000000006H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="56.400000000000006" text-anchor="end">40</text><path d="M54 18.0H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="22.0" text-anchor="end">50</text><path d="M54 18V190H485" fill="none" stroke="#374151"/><text x="69.0" y="207" text-anchor="middle">Full</text><text x="202.66666666666666" y="207" text-anchor="middle">woAnchor</text><text x="336.3333333333333" y="207" text-anchor="middle">woSimilarity</text><text x="450.0" y="207" text-anchor="middle">woEdgeType</text><text x="270" y="226" text-anchor="middle">Variant</text><text transform="translate(13 105) rotate(-90)" text-anchor="middle">Mean recall (%)</text><polyline points="69.0,147.3784 202.66666666666666,155.1184 336.3333333333333,166.7112 450.0,160.6568" fill="none" stroke="#164e7a" stroke-width="2"/><circle cx="69.0" cy="147.3784" r="3" fill="#164e7a"/><circle cx="202.66666666666666" cy="155.1184" r="3" fill="#164e7a"/><circle cx="336.3333333333333" cy="166.7112" r="3" fill="#164e7a"/><circle cx="450.0" cy="160.6568" r="3" fill="#164e7a"/><path d="M55 251h18" stroke="#164e7a" stroke-width="2"/><text x="78" y="255">Hit@1</text><polyline points="69.0,59.4864 202.66666666666666,78.88800000000002 336.3333333333333,75.17279999999998 450.0,75.6888" fill="none" stroke="#a33b24" stroke-width="2" stroke-dasharray="5 3"/><circle cx="69.0" cy="59.4864" r="3" fill="#a33b24"/><circle cx="202.66666666666666" cy="78.88800000000002" r="3" fill="#a33b24"/><circle cx="336.3333333333333" cy="75.17279999999998" r="3" fill="#a33b24"/><circle cx="450.0" cy="75.6888" r="3" fill="#a33b24"/><path d="M200 251h18" stroke="#a33b24" stroke-width="2"/><text x="223" y="255">Hit@10</text></svg><figcaption>Recall by ablation variant.</figcaption></figure></div><p class="academic-note">Removing the anchor indicator causes the largest Hit@10 drop (−5.64 pp); removing similarity features causes the sharpest Hit@1 drop (12.39% → 6.77%).</p></div><div class="foot"><b>16 / 21</b></div></section>
+<section class="slide new-slide academic" aria-label="Slide 17: Effect of k-hop expansion on recall and cost"><div class="top"><span>05 · Experiments &amp; Results</span></div><div class="heading"><p class="kicker">Neighborhood radius</p><h2>Effect of k-hop expansion on recall and cost</h2></div><div class="academic-body"><div class="academic-caption">Table 4: Neighborhood radius, recall and cost; n = 6,228.</div><table class="booktabs"><thead><tr><th>Hops</th><th>Coverage (%)</th><th>Hit@1</th><th>Hit@5</th><th>Hit@10</th><th>Hit@20</th><th>VRAM (GiB)</th><th>s / issue</th><th>80k Cap (%)¹</th></tr></thead><tbody><tr><td>0</td><td>48.81</td><td>6.84</td><td>23.30</td><td>32.07</td><td>40.99</td><td>0.2083</td><td>0.0182</td><td>0</td></tr><tr><td>1</td><td>70.49</td><td><b>12.57</b></td><td><b>29.72</b></td><td><b>37.86</b></td><td><b>45.85</b></td><td>2.5242</td><td>0.0259</td><td>0</td></tr><tr><td>2</td><td>85.76</td><td>11.58</td><td>28.54</td><td>36.60</td><td>44.29</td><td>3.8547</td><td>0.2501</td><td>4.51</td></tr><tr><td>3</td><td>91.16</td><td>11.13</td><td>27.73</td><td>36.29</td><td>43.93</td><td>3.8547</td><td>0.7620</td><td>42.18</td></tr></tbody></table><div class="plot-pair"><figure><svg class="academic-plot" viewBox="0 0 500 275" role="img" aria-label="Percent (%) by Hops"><rect width="500" height="275" fill="white"/><path d="M54 190.0H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="194.0" text-anchor="end">0</text><path d="M54 155.6H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="159.6" text-anchor="end">20</text><path d="M54 121.2H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="125.2" text-anchor="end">40</text><path d="M54 86.8H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="90.8" text-anchor="end">60</text><path d="M54 52.400000000000006H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="56.400000000000006" text-anchor="end">80</text><path d="M54 18.0H485" stroke="#e5e7eb" stroke-dasharray="4 4"/><text x="46" y="22.0" text-anchor="end">100</text><path d="M54 18V190H485" fill="none" stroke="#374151"/><text x="69.0" y="207" text-anchor="middle">0</text><text x="202.66666666666666" y="207" text-anchor="middle">1</text><text x="336.3333333333333" y="207" text-anchor="middle">2</text><text x="470.0" y="207" text-anchor="middle">3</text><text x="270" y="226" text-anchor="middle">Hops</text><text transform="translate(13 105) rotate(-90)" text-anchor="middle">Percent (%)</text><polyline points="69.0,106.04679999999999 202.66666666666666,68.75720000000001 336.3333333333333,42.49279999999999 470.0,33.204800000000006" fill="none" stroke="#164e7a" stroke-width="2"/><circle cx="69.0" cy="106.04679999999999" r="3" fill="#164e7a"/><circle cx="202.66666666666666" cy="68.75720000000001" r="3" fill="#164e7a"/><circle cx="336.3333333333333" cy="42.49279999999999" r="3" fill="#164e7a"/><circle cx="470.0" cy="33.204800000000006" r="3" fill="#164e7a"/><path d="M55 251h18" stroke="#164e7a" stroke-width="2"/><text x="78" y="255">Coverage</text><polyline points="69.0,134.83960000000002 202.66666666666666,124.88080000000001 336.3333333333333,127.048 470.0,127.5812" fill="none" stroke="#a33b24" stroke-width="2" stroke-dasharray="5 3"/><circle cx="69.0" cy="134.83960000000002" r="3" fill="#a33b24"/><circle cx="202.66666666666666" cy="124.88080000000001" r="3" fill="#a33b24"/><circle cx="336.3333333333333" cy="127.048" r="3" fill="#a33b24"/><circle cx="470.0" cy="127.5812" r="3" fill="#a33b24"/><path d="M200 251h18" stroke="#a33b24" stroke-width="2"/><text x="223" y="255">Hit@10</text><text x="280" y="30" fill="#374151">1-hop Hit@10: 37.86%</text></svg></figure><figure><svg class="academic-plot" viewBox="0 0 500 275" role="img" aria-label="Peak VRAM and latency by hops, shown in separate stacked panels with a shared horizontal axis">
+<rect width="500" height="275" fill="white"/>
+<text x="65" y="15" fill="#a33b24">Peak VRAM (GiB)</text>
+<g stroke="#e5e7eb" stroke-dasharray="4 4"><path d="M65 94H350 M65 60.667H350 M65 27.333H350 M65 206H350 M65 172.667H350 M65 139.333H350"/></g>
+<g text-anchor="end"><text x="57" y="98">0</text><text x="57" y="64.667">2</text><text x="57" y="31.333">4</text><text x="57" y="210">0.0</text><text x="57" y="176.667">0.4</text><text x="57" y="143.333">0.8</text></g>
+<path d="M65 25V100H350 M65 137V212H350" fill="none" stroke="#374151"/>
+<polyline points="70,90.528 160,51.930 250,29.755 340,29.755" fill="none" stroke="#a33b24" stroke-width="2"/>
+<g fill="#a33b24"><circle cx="70" cy="90.528" r="3"/><circle cx="160" cy="51.930" r="3"/><circle cx="250" cy="29.755" r="3"/><circle cx="340" cy="29.755" r="3"/><text x="357" y="34">3.85 GiB (80k cap)</text></g>
+<text x="65" y="127" fill="#164e7a">Latency (s / issue)</text>
+<polyline points="70,204.483 160,203.842 250,185.158 340,142.500" fill="none" stroke="#164e7a" stroke-width="2"/>
+<g fill="#164e7a"><circle cx="70" cy="204.483" r="3"/><circle cx="160" cy="203.842" r="3"/><circle cx="250" cy="185.158" r="3"/><circle cx="340" cy="142.500" r="3"/><text x="357" y="147">0.762 s</text></g>
+<g text-anchor="middle"><text x="70" y="230">0</text><text x="160" y="230">1</text><text x="250" y="230">2</text><text x="340" y="230">3</text><text x="207.5" y="253">Hops (K)</text></g>
+</svg></figure></div><p class="academic-note">¹ Share reaching the 80k cap. Latency rises roughly 10×–29× at 2–3 hops vs 1 hop. Tesla T4; 1-hop reevaluation is 37.86%, versus 37.94% in the separate original evaluation.</p></div><div class="foot"><b>17 / 21</b></div></section>
+<section class="slide new-slide academic" aria-label="Slide 18: Sensitivity to batch size and learning rate"><div class="top"><span>05 · Experiments &amp; Results</span></div><div class="heading"><p class="kicker">Hyperparameter tuning</p><h2>Sensitivity to batch size and learning rate</h2></div><div class="academic-body"><div class="acad-two"><div><div class="academic-caption">Table 5a: Effective batch size, LR = 10⁻⁴ (%); n = 6,228.</div><table class="booktabs"><thead><tr><th>Batch size</th><th>Hit@1</th><th>Hit@5</th><th>Hit@10</th><th>Hit@20</th></tr></thead><tbody><tr><td>1</td><td>12.20</td><td>29.48</td><td>37.80</td><td><b>45.86</b></td></tr><tr><td>5</td><td><b>12.57</b></td><td><b>29.72</b></td><td>37.86</td><td>45.85</td></tr><tr><td>10</td><td>12.38</td><td>29.55</td><td><b>37.87</b></td><td>45.83</td></tr></tbody></table></div><div><div class="academic-caption">Table 5b: Learning rate, BS = 10 (%); n = 6,228.</div><table class="booktabs"><thead><tr><th>Learning rate</th><th>Hit@1</th><th>Hit@5</th><th>Hit@10</th><th>Hit@20</th></tr></thead><tbody><tr><td>10⁻⁴</td><td><b>12.38</b></td><td><b>29.55</b></td><td><b>37.87</b></td><td><b>45.83</b></td></tr><tr><td>5 × 10⁻⁵</td><td>11.94</td><td>28.84</td><td>37.14</td><td>45.48</td></tr><tr><td>10⁻⁵</td><td>7.80</td><td>22.99</td><td>32.42</td><td>42.73</td></tr></tbody></table></div></div><p class="academic-note">Batch values use result.csv. Results.tex instead reports batch 1/5 Hit@10 as 37.60/37.66 and batch 5 Hit@1 as 12.29; it also reports Hit@20 as 45.46/45.55. CSV Hit@10 spread: 0.07 pp.</p><p class="academic-note">The tuning run (37.87% Hit@10) is distinct from the main/ablation run (37.94%). No separate validation split was logged.</p></div><div class="foot"><b>18 / 21</b></div></section>
+        <section class="slide new-slide" aria-label="Slide 19: What the results can and cannot establish">
           <div class="top"><span>06 · Discussion &amp; Conclusion</span></div>
           <div class="heading">
             <p class="kicker">Threats to validity</p>
@@ -1647,9 +1289,9 @@
             <b>Interpretation:</b> the observed gain belongs to the complete pipeline and cannot be
             attributed to message passing alone.
           </p>
-          <div class="foot"><b>18 / 20</b></div>
+          <div class="foot"><b>19 / 21</b></div>
         </section>
-        <section class="slide new-slide" aria-label="Slide 19: Structure helps narrow the search">
+        <section class="slide new-slide" aria-label="Slide 20: Structure helps narrow the search">
           <div class="top"><span>06 · Discussion &amp; Conclusion</span></div>
           <div class="heading">
             <p class="kicker">Key takeaways &amp; future work</p>
@@ -1689,16 +1331,16 @@
             <b>Takeaway:</b> graph-guided candidate selection and learned ranking form a promising
             localization pipeline.
           </p>
-          <div class="foot"><b>19 / 20</b></div>
+          <div class="foot"><b>20 / 21</b></div>
         </section>
-        <section class="slide closing-slide" aria-label="Slide 20: Thank you">
+        <section class="slide closing-slide" aria-label="Slide 21: Thank you">
           <div class="top"></div>
           <div class="closing-content">
             <p class="kicker">Questions &amp; discussion</p>
             <h1>Thank you<span class="red">.</span></h1>
             <p class="subtitle muted">Graph-Based Issue Localization on Temporal Code Repositories</p>
           </div>
-          <div class="foot"><b>20 / 20</b></div>
+          <div class="foot"><b>21 / 21</b></div>
         </section>
       </main>
     </div>

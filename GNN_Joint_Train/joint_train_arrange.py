@@ -844,9 +844,13 @@ def main():
 
             logger.info("Per-repo results (eval-only):")
             summary = {"checkpoint": args.resume_from, "repositories": {}}
+
             def scores(metrics, count):
-                return {"issues": count, **{f"Hit@{k}": float(metrics[f"gt_top_{k}_hit_rate"])
-                                           for k in (1, 5, 10, 20)}}
+                return {
+                    "issues": count,
+                    "coverage": float(metrics["avg_overall_coverage"]),
+                    **{f"Hit@{k}": float(metrics[f"gt_top_{k}_hit_rate"]) for k in (1, 5, 10, 20)},
+                }
 
             for repo_name, repo_results in per_repo.items():
                 repo_test_data = [data for data in test_data if data[-1] == repo_name]
@@ -866,8 +870,7 @@ def main():
                 for k in [1, 5, 10, 20]:
                     logger.info("  Hit@%d: %.4f", k, repo_metrics[f"gt_top_{k}_hit_rate"])
                 logger.info("  num_test_issues: %d", len(repo_test_data))
-                if "overall_coverage" in repo_metrics:
-                    logger.info("  overall_coverage: %.4f", repo_metrics["overall_coverage"])
+                logger.info("  overall_coverage: %.4f", repo_metrics["avg_overall_coverage"])
 
             if args.joint_exclude_test_repos_from_train and args.joint_test_repos:
                 missing = set(args.joint_test_repos) - summary["repositories"].keys()
@@ -881,7 +884,7 @@ def main():
             print(f"Evaluation results saved to {output}", flush=True)
             for name, row in [*summary["repositories"].items(), ("Overall", summary["overall"])]:
                 rates = "  ".join(f"Hit@{k} {row[f'Hit@{k}']:.2%}" for k in (1, 5, 10, 20))
-                print(f"{name:20} {row['issues']:6} issues  {rates}", flush=True)
+                print(f"{name:20} {row['issues']:6} issues  Coverage {row['coverage']:.2%}  {rates}", flush=True)
 
         else:
             test_metrics = trainer.evaluate(

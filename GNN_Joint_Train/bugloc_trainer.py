@@ -1201,6 +1201,16 @@ class QueryAwareTrainer:
                     # IMPORTANT: denominator is global |GT| (not just the GT nodes appearing in the subgraph).
                     gt_total = int(len(set(gt_nodes))) if gt_nodes else 0
                     true_gt_indices = torch.where(sub_gt_labels > 0.5)[0]
+                    # Coverage uses the complete candidate set before top-k ranking.
+                    covered = selected_nodes[true_gt_indices].to(graph_dev)
+                    coverage_stats['overall_coverage'].append(covered.numel() / gt_total)
+                    coverage_stats['combined_nodes_count'].append(selected_nodes.numel())
+                    coverage_stats['gt_nodes_count'].append(gt_total)
+                    for source, nodes in (("extractor", extractor_selected_nodes),
+                                          ("inferer", inferer_selected_nodes)):
+                        hits = torch.isin(covered, nodes).sum().item()
+                        coverage_stats[f'{source}_coverage'].append(hits / gt_total)
+                        coverage_stats[f'{source}_nodes_count'].append(nodes.numel())
 
                     for k in [1, 5, 10, 20]:
                         if gt_total <= 0 or top_indices is None:

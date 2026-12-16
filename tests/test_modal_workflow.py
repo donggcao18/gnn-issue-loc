@@ -4,8 +4,10 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from tools import modal_pipeline as pipeline
 from tools import modal_workflow as workflow
 
 
@@ -44,6 +46,43 @@ class ModalWorkflowTests(unittest.TestCase):
             run.train()
         self.launch.assert_called_once()
         self.assertIn("modal_grepo.py::prepare", self.launch.call_args.args[0])
+
+    def test_e7_variants_reuse_preparation_and_reject_typos(self):
+        run = workflow.ModalRun(reuse=True)
+        with self.assertRaisesRegex(ValueError, "variant"):
+            run.train(ablation="woNodeType")
+        self.launch.assert_not_called()
+        run.train(ablation="woSim")
+        run.train(ablation="woAnchor")
+        run.evaluate("model.pth", ablation="woET")
+        prepare, *jobs = self.launch.call_args_list
+        self.assertIn("modal_grepo.py::prepare", prepare.args[0])
+        self.assertEqual(len(jobs), 3)
+        for call, variant in zip(jobs, ("woSim", "woAnchor", "woET")):
+            cmd = call.args[0]
+            self.assertEqual(cmd[cmd.index("--ablation") + 1], variant)
+
+    def test_e7_manual_train_and_eval_use_same_feature_mask(self):
+        paths = dict.fromkeys(("anchor", "graph", "content", "cache", "splits"), self.root)
+        checkpoint = self.root / "checkpoints/epoch_end_epoch10_issue0.pth"
+        checkpoint.parent.mkdir()
+        checkpoint.write_bytes(b"test")
+        run = workflow.ModalRun(reuse=True)
+        args = SimpleNamespace(scope="manual", stage="gat", epochs=10, max_issues=0,
+                               effective_batch_size=1, learning_rate=1e-4, candidates="", checkpoint="")
+        for variant, flags in (("full", []), ("woSim", ["--ablate_wo_sim"]),
+                               ("woAnchor", ["--ablate_wo_anchor"]), ("woET", ["--ablate_wo_edge_type"])):
+            with self.subTest(variant=variant), patch.object(pipeline, "execute") as execute:
+                args.ablation = variant
+                pipeline.run_gat(args, paths, run.repos, run.validation, self.root)
+                train, evaluate = [call.args[0] for call in execute.call_args_list]
+                for cmd, repos in ((train, run.repos[:-9]), (evaluate, run.validation)):
+                    self.assertEqual([x for x in cmd if str(x).startswith("--ablate")], flags)
+                    self.assertEqual(cmd[cmd.index("--input_dim") + 1], "6")
+                    self.assertEqual(cmd[cmd.index("--repos") + 1:cmd.index("--joint_test_repos")], repos)
+                self.assertNotIn("--resume_from", train)
+                self.assertIn("--eval_only", evaluate)
+                self.assertIn(checkpoint, evaluate)
 
     def test_changed_selection_requires_preview(self):
         run = workflow.ModalRun(source="pilot_repos.txt", reuse=True)

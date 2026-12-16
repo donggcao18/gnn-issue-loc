@@ -16,7 +16,12 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "GNN_Joint_Train"))
+E7_FLAGS = {
+    "full": (),
+    "woSim": ("--ablate_wo_sim",),
+    "woAnchor": ("--ablate_wo_anchor",),
+    "woET": ("--ablate_wo_edge_type",),
+}
 
 
 def read_repos(path):
@@ -162,6 +167,7 @@ def execute(command):
 
 
 def prepare_data(paths, repos, eval_repos, scope):
+    sys.path.insert(0, str(ROOT / "GNN_Joint_Train"))
     from bugloc_data import (
         _load_graph_from_path, get_test_split_boundary, load_filtered_issue_ids,
         prepare_training_data_fast, save_filtered_issue_ids,
@@ -240,6 +246,7 @@ def gat_command(args, paths, repos, eval_repos, run_dir):
         "--epochs", str(args.epochs), "--max_train_issues_per_epoch", str(args.max_issues),
         "--checkpoint_dir", run_dir / "checkpoints", "--evaluation_cache_dir", run_dir / "evaluation",
         "--input_dim", "7" if args.candidates else "6",
+        *E7_FLAGS[args.ablation],
     ]
     if args.scope == "manual":
         command.append("--joint_exclude_test_repos_from_train")
@@ -341,9 +348,12 @@ def main():
     parser.add_argument("--learning-rate", type=float, default=1e-4,
                         help="Initial GAT or reranker learning rate for a fresh run")
     parser.add_argument("--run-name", default="")
+    parser.add_argument("--ablation", choices=E7_FLAGS, default="full")
     parser.add_argument("--checkpoint", default="")
     parser.add_argument("--candidates", default="")
     args = parser.parse_args()
+    if args.ablation != "full" and (args.stage not in {"gat", "pilot", "eval"} or args.candidates):
+        parser.error("E7 feature ablations require the standard GAT without extra candidates.")
     if args.stage == "check":
         execute([sys.executable, ROOT / "GNN_Joint_Train/joint_train_arrange.py", "--help"])
         execute([sys.executable, ROOT / "GNN_Joint_Train/train_get_issue_conditioned_temporal_retriever.py", "--help"])
@@ -391,7 +401,8 @@ def main():
     if args.stage == "rerank" and not args.candidates:
         parser.error("rerank requires --candidates pointing to the GETv2 export directory")
     token = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
-    name = args.run_name or f"{args.stage}_{args.scope}_{token}"
+    variant = "" if args.ablation == "full" else f"_E7_{args.ablation}"
+    name = args.run_name or f"{args.stage}_{args.scope}{variant}_{token}"
     if Path(name).name != name or name in {".", ".."}:
         parser.error("run-name must be a directory name")
     run_dir = paths["output"] / "jobs" / name

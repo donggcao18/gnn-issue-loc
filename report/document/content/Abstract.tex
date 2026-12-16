@@ -4,11 +4,11 @@ Repository-level bug localization aims to identify the code entities
 that require modification to resolve a reported defect. We investigate
 whether graph-based reranking improves function- and class-level
 localization on Python repositories excluded from supervised training.
-Using GREPO, we construct a repository-disjoint split comprising 15,570
-training issues from 59 repositories and 6,228 evaluation issues from
-nine repositories. We compare two frozen code encoders that rank
-definitions by textual similarity with a graph attention network that
-scores neighborhoods of issue-specific anchors. We measure the fraction
+We partition 68 Python repositories from the GREPO benchmark into
+59 training repositories with 15,570 issues and nine evaluation
+repositories with 6,228 issues. Our evaluation compares a graph attention
+network with BM25 and three dense retrieval baselines, UniXcoder,
+CodeRankEmbed and CodeSage. We measure the fraction
 of modified definitions recovered among the first ten predictions for
 each issue. \headlineResult{} \abstractFinding{}
 The analysis distinguishes the availability of modified definitions in

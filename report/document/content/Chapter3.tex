@@ -3,57 +3,116 @@
 
 \section{Task definition}
 
-Given a bug report \(q\) and the repository at the base commit of the
-linked repair, the goal is to rank functions and classes by their
-likelihood of modification. Let \(V_q\) denote all function and class
-nodes in the pre-fix snapshot and \(G_q\subseteq V_q\) the set of distinct
-definitions modified by the patch. The prediction for \(q\) is an
-ordered list of node identifiers. Several predictions may be correct
-for the same issue.
+Bug localization aims to identify the code locations that require
+modification to resolve a reported defect. A common formulation ranks
+source files by their relevance to the report~\cite{ye2014}. We study
+localization at the level of functions and classes. Given an issue
+\(q\) and the repository before the fix, we seek a ranking that places
+the modified definitions near the top.
 
-GREPO links GitHub issues to merged pull requests and maps changes in
-Python files to definitions in the base revision~\cite{grepo}. The
-initial issue title and description supply the text for query rewriting.
-The patch supplies the labels used for training and evaluation.
-Excluding comments and pull request descriptions from the query limits
-the use of information introduced during debugging.
+A fix may span several files connected by function calls or class
+inheritance. To capture these dependencies, we represent revision
+\(t\) as a graph \(H_t=(N_t,E_t)\) with a set of code entities \(N_t\)
+and a set of relations \(E_t\) between them.
 
-\section{Repository graph}
+GREPO links each issue to a merged pull request~\cite{grepo}. Let
+\(t_q\) denote the revision at its base commit. We rank the function
+and class nodes \(V_q\subseteq N_{t_q}\) using the issue title and
+initial description. Mapping the definitions changed by the patch
+back to this revision yields the target set \(G_q\subseteq V_q\).
 
-GREPO represents a repository as a graph of directories, files, classes
-and functions. Containment edges encode the organization of the code,
-call edges link callers to callees, and inheritance edges connect classes.
-A directory or file can therefore provide context for a prediction even
-though localization is evaluated at the level of definitions
-(Figure~\ref{fig:graph}).
+\section{Repository graph construction}
+\label{sec:graph}
+
+\textbf{A single revision.}
+GREPO first maps directories and files to nodes and connects them
+according to the directory hierarchy~\cite{grepo}. It parses each
+Python file with Tree-sitter to identify classes and functions.
+Containment edges connect each definition to its enclosing file, class
+or function. Jedi then resolves calls and base classes, adding edges
+between callers and callees and between subclasses and their parents.
+These edges can cross file boundaries (Figure~\ref{fig:graph}).
 
 \begin{figure}[H]
-\reportimage{repository-graph}{4.4cm}{Repository graph and patch labels}
-  {Pre-fix file, class and function nodes with typed edges on the left.
-   The corresponding modified definitions on the right.}
-\caption[Repository graph and patch labels]{A repository graph at the base
-commit of a fix. The linked patch identifies the function and class nodes
-used as evaluation labels.}
+\reportimage{repository-graph}{4.5cm}{From Python source to a code graph}
+  {Show the directory tree and two source files beside their graph.
+   Place Reader.read in reader.py and parse in parser.py.
+   Distinguish containment edges from the call between files.}
+\caption[Code graph for a single revision]{The class \texttt{Reader}
+contains the method \texttt{read}. A call edge links \texttt{read} to
+\texttt{parse} in a separate file.}
 \label{fig:graph}
 \end{figure}
+
+\clearpage
+\noindent\textbf{One graph across revisions.}
+Storing a separate graph for every commit would duplicate most of the
+repository whenever a change affects only a few files. GREPO instead
+builds one temporal graph per repository along a selected sequence of
+commits~\cite{grepo}. Starting from the first revision, it uses the
+diff between consecutive commits to identify the Python files to
+reparse. It updates the affected nodes and relations and reuses the
+unchanged parts of the graph.
+
+Each node version \(v\) has a lifetime \([b_v,e_v)\), beginning at
+the revision that introduces it and ending at the revision that
+removes or replaces it. Suppose a commit replaces \texttt{parse}
+while leaving \texttt{Reader.read} unchanged. At that commit, the
+old version of \texttt{parse} expires and a new version begins.
+The same \texttt{read} node spans both revisions
+(Figure~\ref{fig:temporal}).
+
+\begin{figure}[H]
+\reportimage{temporal-graph}{5cm}{Incremental graph construction}
+  {Show two successive revisions, their shared temporal graph and the
+   two recovered snapshots. Draw one persistent read node and two
+   versions of parse with adjacent lifetimes. Highlight the active
+   call edge in each snapshot.}
+\caption[Incremental construction of the temporal graph]{A change to
+\texttt{parse} creates a new node version. The unchanged caller is
+shared across the two revisions.}
+\label{fig:temporal}
+\end{figure}
+
+\textbf{Recovering the pre-fix graph.}
+Let \(N\) be the set of all node versions in the temporal graph.
+The active nodes at the base revision of issue \(q\) are
+\begin{equation}
+  N_{t_q}=\{v\in N \mid b_v\leq t_q<e_v\}.
+  \label{eq:active-nodes}
+\end{equation}
+Retaining only edges whose endpoints are both active gives the
+snapshot \(H_{t_q}\). If the change in Figure~\ref{fig:temporal}
+is the repair, the call from \texttt{read} leads to the earlier
+version of \texttt{parse} in this snapshot. That version receives
+the patch label.
+
+\textbf{From a snapshot to a ranking.}
+The snapshot specifies which code exists at a revision. The issue
+determines which parts of that code are relevant. For direct retrieval,
+we compare query rewrites with each definition in \(V_q\). For graph
+reranking, we start from issue-specific nodes called \emph{anchors}
+and score candidates in their neighborhoods. Chapter~\ref{ch:method}
+describes both procedures. Appendix~\ref{sec:graph-details} gives
+additional details on graph construction.
 
 \clearpage
 \section{Repository-disjoint split}
 \label{sec:split}
 
-The released benchmark contains 47,294 bug-fixing tasks from 86 Python
+The GREPO benchmark contains 47,294 bug-fixing tasks from 86 Python
 repositories~\cite{grepo}. We start from a pool of 79 repositories after
 the initial SWE-bench exclusions. Four projects lack the required
 embeddings in the available data, and seven further projects are excluded
 on the basis of size. The resulting subset contains 68 repositories.
 Appendix~\ref{app:repro} lists the partitions and exclusions.
 
-The original GREPO evaluation uses a chronological 80/20 split within
-repositories and also considers a zero-shot setting that excludes its
-nine evaluation projects from training~\cite{grepo}. We use a different
-set of held-out repositories and retain all eligible issues in each.
-The 59 training repositories and nine evaluation repositories have no
-overlap. Table~\ref{tab:data} reports issue counts after filtering.
+We partition the data by repository to evaluate transfer to unseen
+projects. We train on 59 repositories and reserve the remaining nine
+for evaluation (Table~\ref{tab:data}). We retain all eligible issues
+from each held-out project. The repository selection differs from the
+zero-shot evaluation in the original study~\cite{grepo}, so we compare
+methods on our split throughout.
 
 \begin{table}[H]
 \caption{Composition of the repository-disjoint subset.}
@@ -71,13 +130,13 @@ Total & 68 & 21,798\\
 \end{table}
 
 Each eligible record contains query rewrites, anchor information and a
-nonempty set of valid patch labels. These criteria define the population
-for both ranking procedures. Consequently, even the dense retrieval
-results concern issues for which the graph pipeline has anchor data.
+nonempty set of valid patch labels. We apply the same eligibility
+criteria to all methods so that retrieval and graph reranking start
+from the same collection of issues.
 
 The median evaluation issue has four modified definitions. Of the 6,228
 issues, 1,435 involve a single definition and 1,360 involve more than ten.
-An evaluation based on the first correct prediction would assign the
-same score to a fully recovered single-node fix and a partial match in
-a large patch. We therefore measure the fraction of each patch recovered
-at a fixed prediction budget.
+This variation motivates measuring the fraction of each patch recovered
+within a fixed number of predictions. The metric in
+Section~\ref{sec:metrics} gives partial credit when the ranking
+includes only some of the modified definitions.

@@ -61,4 +61,4 @@ configs/paths.env
 dalao_joint_train_arrange.py
 # report/
 *.pdf
-*.md
+# *.md

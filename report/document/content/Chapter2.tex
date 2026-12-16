@@ -1,39 +1,40 @@
 \chapter{Related Work}
 \label{ch:background}
 
-\section{Bug localization benchmarks}
+\section{Bug Localization}
 
-Early issue-based localization studies rank source files according to
-their relevance to a bug report. Ye et al.~\cite{ye2014} use historical
-changes and domain knowledge to learn such a ranking across six Java
-projects. At file granularity, locating a module counts as a successful
-prediction even when the module contains many definitions. Function- and
-class-level localization requires a finer distinction between entities
-that share a file, vocabulary and development history.
+Issue-based bug localization is commonly formulated as a ranking
+problem. Ye et al.~\cite{ye2014} combine textual similarity with
+project history and domain knowledge to rank source files for a given
+bug report. At the function and class level, the ranking must also
+distinguish definitions within the same file. Lexical methods such as
+BM25~\cite{bm25} exploit shared terms, while dense retrieval with
+UniXcoder~\cite{unixcoder} or CodeRankEmbed~\cite{cornstack,crmodel}
+can match a reported symptom to code that uses different terminology.
 
-SWE-bench~\cite{swebench} evaluates issue resolution through the behavior
-of a proposed patch. GREPO~\cite{grepo} isolates the localization step by
-mapping modified functions and classes to nodes in a historical repository
-graph. The mapping supports direct comparison of retrieval and graph
-methods against the same patch. It also allows partial credit when a
-ranking recovers only some of the definitions in a multi-location fix.
+Even when an encoder captures the syntax of individual functions,
+scoring each definition independently can overlook dependencies across
+modules. Two implementations of the same operation may be equally
+similar to a report, although only one is called by the API named in
+the report. The call graph provides additional evidence for ranking
+these candidates. LocAgent~\cite{locagent} exploits such relationships
+by traversing a repository graph to identify relevant code beyond the
+initial matches.
 
-\section{Retrieval and graph-based localization}
+\section{Graph Neural Networks}
 
-Lexical retrieval exploits matching identifiers and diagnostic messages.
-BM25 weights a match according to term frequency, document length and
-the distribution of the term in the corpus~\cite{bm25}. Dense retrieval
-represents a natural-language query and a code fragment in a shared
-embedding space. UniXcoder~\cite{unixcoder} uses cross-modal pretraining
-for code representation, while CodeRankEmbed uses contrastive training
-for code search~\cite{cornstack,crmodel}. Both encoders can rank code
-without supervised adaptation to the target repository.
+Graph neural networks (GNNs) update node representations by aggregating
+information from neighboring nodes. Graph convolutional networks
+(GCNs)~\cite{gcn} weight messages according to the degrees of the
+connected nodes. GraphSAGE~\cite{graphsage} learns an aggregation
+function that generalizes to previously unseen nodes and graphs.
+Graph attention networks (GATs)~\cite{gat} learn the relative weight
+of each neighbor from node features.
 
-Graph-based approaches use relations between code entities to guide
-the search. LocAgent~\cite{locagent} traverses a repository graph to
-identify relevant definitions. GREPO trains graph models to score nodes
-in an issue-specific subgraph~\cite{grepo}. Graph attention~\cite{gat}
-allows different neighbors to contribute different weights to a node
-update. Since graph extraction also determines which definitions reach
-the scorer, a comparison with full-snapshot retrieval measures the
-combined effect of candidate selection and ranking.
+For bug localization, the relevance of a dependency can vary across
+issues even when the repository graph remains unchanged. A function
+may have many callers, only one of which matches the reported failure.
+We use graph attention to let the similarity between each caller and
+the report influence the representation of the callee. We evaluate
+whether this approach improves localization over independent retrieval
+on repositories excluded from training.

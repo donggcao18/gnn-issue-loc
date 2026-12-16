@@ -11,7 +11,11 @@
 \begin{document}
 \frontmatter
 \thispagestyle{empty}
+\begingroup
+% Use the original cover font, including its bold small capitals.
+\renewcommand{\rmdefault}{cmr}\normalfont
 \input{includes/document-header}
+\endgroup
 \clearpage
 \input{content/Abstract}
 \begingroup

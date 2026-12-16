@@ -1,105 +1,184 @@
 \chapter{Experiments}
 \label{ch:results}
 
-\section{Experimental settings}
-\label{sec:protocol}
+\section{Dataset}
+\label{sec:dataset}
 
-\textbf{Training.}
-We train the GAT jointly on the 59 training repositories for ten epochs
-and evaluate the final checkpoint. Both configurations use four graph
-attention layers with four heads per layer and a hidden dimension of
-128. GAT A uses a learning rate of \(10^{-5}\) and accumulates gradients
-over ten issues per update. GAT B uses \(10^{-4}\) and one issue per
-update. Since the two settings vary together, the comparison cannot
-separate the effect of learning rate from that of batch size.
+\textbf{Repository split.}
+We evaluate transfer to unseen Python projects using the subset in
+Table~\ref{tab:data}. The 59 training repositories contain 15,570
+eligible issues. The nine held-out repositories contribute 6,228
+issues. We reserve these nine projects for the final comparison and
+define the tuning split within the training repositories
+(Section~\ref{sec:tuning}).
 
-\textbf{Candidate eligibility.}
-Dense retrieval restricts the ranking to functions and classes active
-at the issue snapshot. In both saved GAT configurations, strict temporal
-filtering is disabled. Only the inferred-anchor branch applies a final
-function and class filter. Consequently, \(C_q\) may contain other
-node types or versions outside the intended snapshot. We report these
-configurations as separate end-to-end systems.
+\textbf{Evaluation instances.}
+Each instance pairs a report with the definitions changed by its
+accepted patch. We match predictions by repository and issue identifier
+and compare methods on their common set of issues \(T\). We record
+missing outputs separately (\missingN). A returned ranking with no
+correct prediction receives zero recall.
 
-\textbf{Evaluation metric.}
-Following GREPO~\cite{grepo}, we measure mean per-issue recall. We
-match predictions by repository and issue identifier. Let \(T\) be
-the matched issues and \(P_{q,K}\) the first \(K\) predictions for
-issue \(q\). The score in percent is
+\section{Metrics}
+\label{sec:metrics}
+
+\textbf{Localization accuracy.}
+Following the benchmark definition~\cite{grepo}, we measure the fraction
+of modified definitions \(G_q\) recovered among the first \(K\)
+predictions \(P_{q,K}\). We average this fraction over issues and
+report percentages,
 \begin{equation}
   \hit{K}=\frac{100}{|T|}\sum_{q\in T}
           \frac{|P_{q,K}\cap G_q|}{|G_q|},
   \qquad K\in\{1,5,10,20\}.
   \label{eq:hit}
 \end{equation}
-Each issue contributes equally, irrespective of patch size. The
-denominator includes all modified definitions, including those absent
-from the candidate set. We use \hit{10} as the primary metric and
-express differences in percentage points.
+We use \hit{10} as the primary metric. Each issue carries equal weight,
+and a partial match receives credit in proportion to the number of
+modified definitions recovered. We report differences in percentage
+points.
+
+\textbf{Candidate coverage.}
+For the graph model, we also measure the fraction of modified definitions
+present in the complete candidate set \(C_q\) before ranking,
+\begin{equation}
+  \mathrm{Coverage}=\frac{100}{|T|}\sum_{q\in T}
+          \frac{|C_q\cap G_q|}{|G_q|}.
+  \label{eq:coverage}
+\end{equation}
+A target omitted during extraction remains in the denominator of both
+metrics. Coverage therefore bounds the recall attainable by reranking
+the selected nodes.
 
 \clearpage
-\section{End-to-end localization}
+\section{Implementation details}
+\label{sec:protocol}
+
+\textbf{Retrieval baselines.}
+BM25~\cite{bm25} provides a sparse retrieval baseline. The three dense
+baselines use UniXcoder~\cite{unixcoder}, CodeRankEmbed~\cite{cornstack,crmodel}
+and CodeSage~\cite{codesage}. Each method ranks functions and classes
+in the historical snapshot using the scoring procedures in
+Section~\ref{sec:dense}.
+
+\textbf{Graph attention network.}
+We train the GAT for ten epochs using AdamW. The model has four
+attention layers, four heads per layer and a hidden dimension of 128.
+The default extraction radius is one hop. We measure the effective
+batch size in issue graphs per optimizer update and use gradient
+accumulation for batches larger than one.
+
+\textbf{Candidate eligibility.}
+The saved GAT runs disable strict temporal filtering. Only the
+semantic anchor branch applies the final function and class filter.
+Consequently, a graph ranking may include other node types or versions
+outside the target snapshot. We interpret the main comparison as an
+evaluation of complete ranking procedures.
+
+\section{Main results}
 \label{sec:main}
 
-Table~\ref{tab:main} compares the two frozen encoders with the two GAT
-configurations. The cutoffs correspond to different numbers of
-definitions inspected per issue. The evaluation population comprises
-6,228 eligible issues before matching. We exclude issues with missing
-predictions from the paired comparison (\missingN). An em dash denotes
-an unreported measurement.
+Table~\ref{tab:main} specifies the comparison between four retrieval
+baselines and a single GAT configuration. The selection criterion is
+validation \hit{10}. An em dash denotes an unreported measurement.
 
 \begin{table}[H]
-\caption[End-to-end localization on held-out repositories]{Mean recall
-(\%) on matched issues from the held-out repositories.}
+\caption[Main results on held-out repositories]{Mean recall (\%) on
+matched issues from the nine held-out repositories.}
 \label{tab:main}
-\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\small
+\begin{tabularx}{\linewidth}{@{}lYrrrr@{}}
 \toprule
-Method & \hit{1} & \hit{5} & \hit{10} & \hit{20}\\
+Approach & Method & \hit{1} & \hit{5} & \hit{10} & \hit{20}\\
 \midrule
 \mainRows
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\headlineResult{} The difference between the graph model and the
-retrieval baseline is \scoreGap{} percentage points. \cutoffFinding
+\textbf{Retrieval performance.} \sparseFinding
 
-\textbf{Variation across repositories.}
-The number of eligible issues ranges from 239 in Shapely to 1,437 in
-SQLFluff. The issue-level average in Equation~\eqref{eq:hit} therefore
-gives SQLFluff approximately six times the weight of Shapely on the
-full split. The repository-level scores in
-Appendix~\ref{app:supplement} allow us to examine whether the aggregate
-difference is consistent across projects.
-
-\textbf{Interpretation.}
-The graph model uses a different encoder, receives supervision from
-other repositories and scores a restricted candidate set. Each of these
-choices can affect the ranking independently of its attention layers.
-A direct test of message passing would compare GAT with a multilayer
-perceptron that scores each candidate independently using the same
-features, training issues and pairwise loss.
+\textbf{Graph reranking.}
+\headlineResult{} The difference is \scoreGap{} percentage points.
+\cutoffFinding
 
 \clearpage
-\section{Feature ablation}
-\label{sec:features}
+\section{Hyperparameter tuning}
+\label{sec:tuning}
 
-We consider two variants of the reference model
-(\featureReference). The first sets all five query--node similarities
-to zero. The second sets the anchor indicator to zero while retaining
-the anchors used for extraction. Each variant is defined by the same
-mask during training and evaluation. Holding candidate membership fixed
-keeps the set of accessible targets unchanged across variants.
+\textbf{Validation protocol.}
+The proposed tuning protocol reserves the latest 20\% of eligible issues in
+each training repository for validation. The remaining issues in each
+project form the fitting set. \validationDetails{}
+We compare all configurations on the same validation issues and use
+the final epoch of each run.
+
+\textbf{Search space.}
+We consider three learning rates, \(10^{-4}\), \(5\times10^{-5}\)
+and \(10^{-5}\), and three effective batch sizes, 1, 5 and 10.
+Table~\ref{tab:tuning} pairs each learning rate with every batch size.
+We hold the architecture, training duration and one-hop extraction
+procedure fixed across the nine configurations.
 
 \begin{table}[H]
-\caption[Effect of node features on localization]{Feature ablations.
-Scores are percentages. The last column gives the change in \hit{10}
-relative to the full model in percentage points.}
+\caption[GAT hyperparameter tuning]{Validation recall (\%) for the
+GAT. Batch size is the number of issues per optimizer update.}
+\label{tab:tuning}
+\small
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}
+\toprule
+Learning rate & Batch size & \hit{1} & \hit{5} & \hit{10} & \hit{20}\\
+\midrule
+\tuningRows
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Sensitivity.}
+Comparing rows within a learning rate isolates the effect of changing
+the effective batch size at a fixed epoch budget. A larger batch also
+reduces the number of optimizer updates per epoch. \tuningFinding
+
+\textbf{Model selection.}
+We select the learning rate and batch size by validation \hit{10},
+then refit the model on all 15,570 eligible training issues. The two
+archived runs in Table~\ref{tab:jobs} used the full training split.
+Their held-out scores cannot serve as validation results in
+Table~\ref{tab:tuning}.
+
+\textbf{Selected configuration.}
+Learning rate \selectedLR{}, effective batch size \selectedBS{},
+validation \hit{10} \validationBest\%.
+
+\clearpage
+\section{Ablation study}
+\label{sec:features}
+
+We examine three components of the full GAT. Each variant changes one
+input during training and evaluation while keeping the candidate nodes,
+graph connectivity and optimization settings fixed.
+
+\textbf{\texttt{woAnchor}.}
+We set the anchor indicator to zero. The original anchors still
+determine the candidate subgraph.
+
+\textbf{\texttt{woSimilarity}.}
+We set all five query--node similarity features to zero. The scorer
+retains the anchor indicator and relation information.
+
+\textbf{\texttt{woEdgeType}.}
+We assign a common type identifier to every edge. The model can still
+pass messages along the original edges, but their embeddings no longer
+distinguish calls, containment and inheritance.
+
+\begin{table}[H]
+\caption[GAT ablation study]{Ablation results (\%). The last column
+gives the change in \hit{10} from the full GAT in percentage points.}
 \label{tab:features}
 \small
-\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}
 \toprule
-Variant & \hit{5} & \hit{10} & \hit{20} & \(\Delta\)\hit{10}\\
+Variant & \hit{1} & \hit{5} & \hit{10} & \hit{20} & \(\Delta\)\hit{10}\\
 \midrule
 \ablationRows
 \bottomrule
@@ -108,23 +187,18 @@ Variant & \hit{5} & \hit{10} & \hit{20} & \(\Delta\)\hit{10}\\
 
 \featureFinding
 
-\section{Neighborhood radius and candidate coverage}
+\section{Multi-hop neighborhood expansion}
 \label{sec:radius}
 
-We vary the extraction radius from zero to three hops using a single
-checkpoint (\radiusCheckpoint). Zero hops retains the anchors alone.
-All variants use four attention layers and a limit of 80,000 candidate
-nodes. We measure the fraction of target definitions available before
-ranking using the complete candidate sets,
-\begin{equation}
-  \mathrm{Coverage}=\frac{100}{|T|}\sum_{q\in T}
-          \frac{|C_q\cap G_q|}{|G_q|}.
-  \label{eq:coverage}
-\end{equation}
+We evaluate the same GAT checkpoint (\radiusCheckpoint) at radii of
+zero, one, two and three hops. Zero hops retains eligible anchors alone.
+All four settings use four attention layers and an 80,000-node limit.
+We report coverage alongside \hit{10} to distinguish access to more
+targets from improvements in their ranking.
 
 \begin{table}[H]
-\caption[Neighborhood radius and candidate coverage]{Effect of extraction
-radius. Evaluation time includes data loading.}
+\caption[Effect of neighborhood radius]{Neighborhood expansion at a
+fixed checkpoint. Time includes data loading.}
 \label{tab:radius}
 \small
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
@@ -140,6 +214,13 @@ Hops & Mean nodes & Coverage (\%) & \hit{10} (\%) & Seconds/issue\\
 
 \clearpage
 \section{Discussion and limitations}
+
+\textbf{Variation across repositories.}
+SQLFluff contributes 1,437 eligible issues and Shapely contributes
+239. The issue-level average therefore gives SQLFluff approximately
+six times the weight of Shapely on the full split. The scores in
+Appendix~\ref{app:supplement} allow us to examine variation across
+repositories and patch sizes.
 
 \textbf{Candidate coverage and patch size.}
 A larger neighborhood can expose more modified definitions while placing

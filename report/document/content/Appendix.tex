@@ -42,41 +42,54 @@ for mypy, jax, scipy and transformers. The remaining exclusions are
 ipython, keras, astroid, litellm, yt-dlp, pyomo and conda.
 
 \clearpage
+\section{Graph construction details}
+\label{sec:graph-details}
+
+GREPO orders revisions along a longest path through the commit history
+to assign a single index to each selected revision~\cite{grepo}.
+Within a revision, it matches Jedi's resolved targets to parsed
+definitions by file path and source line. Reverse edges permit message
+passing in both directions. Across revisions, it links successive
+versions of a definition and extends calls from an unchanged caller
+to a new callee version when their lifetimes overlap.
+
 \section{Model and evaluation settings}
 
-\textbf{Dense encoders.}
+\textbf{Retrieval settings.}
 The evaluator uses \sourcefile{microsoft/unixcoder-base} and
 \sourcefile{nomic-ai/CodeRankEmbed}. For UniXcoder, we apply encoder-only
 sequence markers and average hidden states over non-padding tokens.
 For CodeRankEmbed, we prepend a code search instruction to each query
 and encode the node documents without an instruction. Both paths
-normalize the output vectors before ranking. \encoderDetails
+normalize the output vectors. \encoderDetails{} \sageDetails{} \bmDetails
 
 \textbf{Graph training.}
-The two manual runs use AdamW with zero weight decay on a Tesla T4.
+We use the GAT implementation distributed with the GREPO
+benchmark~\cite{grepo}.
+The two archived runs in Table~\ref{tab:jobs} use AdamW with zero weight decay on a Tesla T4.
 The training script initializes the Python, NumPy and PyTorch random
 generators with seed 42. Each head has width 32. Hidden and attention
 dropout are both 0.20. The input and edge dropout settings are 0.05
 and 0.15, respectively. The scoring network has three layers.
 
 \begin{table}[H]
-\caption{Manual GAT runs and final checkpoint indices.}
+\caption{Archived GAT runs on the full training split.}
 \label{tab:jobs}
 \small
 \begin{tabularx}{\linewidth}{@{}lYrr@{}}
 \toprule
-Run & Job identifier & Issues/update & Epoch index\\
+Learning rate & Job identifier & Batch size & Epoch index\\
 \midrule
-A & \sourcefile{gat_manual_20261214_040029_a96d6c} & 10 & 9\\
-B & \sourcefile{gat_manual_20261214_040346_fea13e} & 1 & 9\\
+\(10^{-5}\) & \sourcefile{gat_manual_20261214_040029_a96d6c} & 10 & 9\\
+\(10^{-4}\) & \sourcefile{gat_manual_20261214_040346_fea13e} & 1 & 9\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \textbf{Experimental variants.}
-The feature study in \sourcefile{runs/modal_e7_kaggle.ipynb} uses
-\texttt{woSim} and \texttt{woAnchor} for the two masks in
-Table~\ref{tab:features}. The radius study in
+In \sourcefile{runs/modal_e7_kaggle.ipynb}, the flags \texttt{woAnchor},
+\texttt{woSim} and \texttt{woET} correspond to \texttt{woAnchor},
+\texttt{woSimilarity} and \texttt{woEdgeType} in Table~\ref{tab:features}. The radius study in
 \sourcefile{runs/modal_e9_kaggle.ipynb} expands both anchor groups
 at the same radius and retains the nearest candidates first when
 the node limit is reached. Ties are resolved by node identifier.
@@ -103,10 +116,11 @@ is \baselineName.
 \begin{table}[H]
 \caption{Mean \hit{10} (\%) by repository.}
 \label{tab:repos}
-\small
-\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Yrrrrrr@{}}
 \toprule
-Repository & Eligible & UniXcoder & CodeRankEmbed & GAT A & GAT B\\
+Repository & Eligible & BM25 & UniXcoder & CodeRankEmbed & CodeSage & GAT\\
 \midrule
 \repoRows
 \bottomrule

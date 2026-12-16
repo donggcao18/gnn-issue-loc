@@ -1,124 +1,226 @@
 \chapter{Methods}
 \label{ch:method}
 
-\section{Overview}
+\section{Overview and issue representation}
 
-We compare two approaches to repository-level localization
-(Figure~\ref{fig:pipeline}). Dense retrieval scores each eligible
-definition directly against the issue. Graph reranking first identifies
-a set of anchor nodes, expands their neighborhoods and then scores the
-resulting candidates jointly. Both procedures return repository node
-identifiers, allowing their predictions to be evaluated against the same
-set of modified definitions.
+We compare two ways of ranking code for a given issue \(q\).
+Direct retrieval ranks definitions by lexical or embedding similarity.
+Graph reranking uses the issue to select a region of the repository
+and learns to score definitions using their relationships within that
+region (Figure~\ref{fig:pipeline}).
 
 \begin{figure}[H]
-\reportimage{ranking-pipelines}{6.2cm}{Dense retrieval and graph reranking}
-  {Issue rewrites and code enter two branches. Frozen encoders and cosine
-   ranking form the upper branch. Anchor extraction, node features and
-   graph attention form the lower branch. Both rankings share an evaluator.}
-\caption[Dense retrieval and graph reranking]{Dense retrieval scores
-definitions in a historical snapshot. Graph reranking scores an
-issue-specific subgraph extracted around anchor nodes.}
+\reportimage{ranking-pipelines}{5.5cm}{Direct retrieval and graph reranking}
+  {Show the issue and its rewrites above two branches. The first scores
+   the full snapshot using BM25 or cosine similarity. The second expands lexical
+   and semantic anchors, builds node features and applies a GAT.
+   Both branches return ranked node identifiers.}
+\caption[Direct retrieval and graph reranking]{The two ranking procedures
+use the same issue reports. Direct retrieval scores the historical
+snapshot directly. Graph attention operates on a candidate subgraph.}
 \label{fig:pipeline}
 \end{figure}
 
-The procedures use the issue rewrites in different ways. Each dense
-encoder reduces the similarities between a definition and the rewrites
-to a single score. The GAT retains the individual similarities as
-features and combines them with evidence from adjacent nodes. The
-resulting scores depend on both the local match to the report and the
-structure of the extracted graph.
+\textbf{Issue representation.}
+A report can name a code entity explicitly or describe a failure without
+identifying its source. We use two complementary representations
+provided with the benchmark~\cite{grepo}. The first consists of
+identifiers, file paths and keywords extracted from the report.
+The second consists of up to five natural-language queries that
+reformulate the reported behavior for code search.
 
-For both approaches, the same definition can occur in several versions
-over the repository history. A node with lifetime \([b_v,e_v)\) is
-active at snapshot \(t_q\) if \(b_v\leq t_q<e_v\). We use this condition
-to define the historical search space and discuss how the two
-implementations apply it in Section~\ref{sec:protocol}.
+\textbf{Query rewriting.}
+Let \(q_1,\ldots,q_{m_q}\) denote the rewrites for issue \(q\).
+Each rewrite can emphasize a different aspect of the failure, such as
+the operation that triggered it or the expected behavior. We use the
+same rewrites in both procedures. Dense retrieval keeps the strongest
+match for each definition. The graph model receives the individual
+similarities as separate features.
+
+\textbf{Learning setting.}
+We keep the text encoders frozen. Only the graph reranker learns from
+the patch labels in the training repositories. At inference, both
+procedures produce ranked node identifiers for the held-out issues.
 
 \clearpage
-\section{Dense retrieval}
+\section{Sparse and dense retrieval}
+\label{sec:dense}
 
-We construct a document for each definition by concatenating its file
-path, name and code attributes. The path distinguishes identically named
-definitions in different modules. For each baseline, the same frozen
-encoder maps code documents and query rewrites into a common vector
-space. We evaluate UniXcoder~\cite{unixcoder} and
-CodeRankEmbed~\cite{cornstack,crmodel} independently.
+\textbf{Code representation.}
+Each document combines the file path, name and source text of a
+function or class. The path distinguishes definitions with the same
+name in different modules.
 
-Let \(\widehat{u}_j\) and \(\widehat{z}_v\) denote the unit-normalized
-embeddings of rewrite \(j\) and definition \(v\), respectively. Given
-\(m_q\) rewrites, we rank definitions in descending order of their
-maximum cosine similarity,
+\textbf{Sparse retrieval.}
+BM25~\cite{bm25} scores matches between query terms and document
+tokens. It gives more weight to rare terms and accounts for document
+length, making an uncommon identifier a useful retrieval cue.
+
+\textbf{Dense retrieval.}
+For each of UniXcoder~\cite{unixcoder}, CodeRankEmbed~\cite{cornstack,crmodel}
+and CodeSage~\cite{codesage}, the same encoder represents queries and
+documents in a shared vector space.
+Let \(\widehat{u}_j\) and \(\widehat{z}_v\) be the unit-normalized
+embeddings of rewrite \(q_j\) and definition \(v\). We compute the
+cosine similarity for each rewrite and assign the largest value to
+the definition,
 \begin{equation}
   s_{\mathrm{dense}}(q,v)=
   \max_{1\leq j\leq m_q}\widehat{u}_j^\top\widehat{z}_v,
   \qquad v\in V_q .
   \label{eq:dense}
 \end{equation}
-This aggregation allows a precise match to one formulation of the issue
-to determine a definition's rank. We retain the highest-scoring twenty
-definitions for evaluation.
+A definition can therefore rank highly when a single rewrite describes
+its behavior precisely, even if other rewrites concern different parts
+of the fix.
 
+\textbf{Snapshot filtering.}
+We apply the lifetime condition in Equation~\eqref{eq:active-nodes}
+to restrict the ranking to the functions and classes present at
+\(t_q\). We retain the twenty highest-scoring definitions. Each score
+depends only on the query and the corresponding code document.
+
+\section{Anchor selection}
+\label{sec:anchors}
+
+We use two sets of precomputed anchors as starting points for graph
+search~\cite{grepo}. Both are derived from the report. Our experiments
+use no additional anchors from a model of commit history.
+
+\textbf{Lexical anchors.}
+An explicit reference to a function or file provides a starting point
+even when the description of the failure is brief. The extractor
+matches identifiers and keywords to node names and compares path
+references with file paths. Approximate string matching retains up
+to three candidates per lookup. We take the union of these matches
+to obtain the lexical anchor set \(A_e\).
+
+\textbf{Semantic anchors.}
+When the report describes a symptom without naming the code, the
+inferred queries provide a second way to locate relevant definitions.
+The precomputed search uses Qwen3-Embedding-8B~\cite{qwen} to encode
+the queries and repository nodes. For each rewrite, it returns the
+fifteen nearest nodes in the snapshot by Euclidean distance. We map
+snapshot positions to repository node identifiers where necessary
+and merge duplicate matches to obtain \(A_i\).
+
+\textbf{Role of retrieval.}
+In the retrieval baselines, similarity scores determine the final ordering.
+Here, retrieval selects starting points. The graph model can rank a
+neighbor above the anchor that led to its inclusion.
+
+\clearpage
 \section{Candidate extraction and node features}
 \label{sec:candidates}
 
-The graph pipeline uses two sets of anchors supplied by GREPO. The
-extractor identifies entities mentioned in the report, while the
-inferer proposes queries for code that may be relevant to the reported
-behavior~\cite{grepo}. Let \(A_e\) and \(A_i\) denote the corresponding
-node sets. We expand each set along incoming edges and take the union
-of the resulting neighborhoods. The standard configuration uses one
-hop. The induced subgraph contains the resulting candidates \(C_q\)
-and the edges between them.
+\textbf{Neighborhood expansion.}
+A modified definition may be adjacent to a strong match without being
+an anchor itself. For example, in Figure~\ref{fig:graph}, a report may
+identify \texttt{Reader.read} while the fix changes \texttt{parse}.
+The call relation and its reverse allow a one-hop search from
+\texttt{read} to include \texttt{parse} in the candidate graph.
 
-The extraction radius and the depth of the GAT play different roles.
-The radius determines which definitions can enter the ranking. The
-number of layers determines how far information can travel within the
-extracted graph. Once a modified definition has been excluded from
-\(C_q\), additional attention layers cannot recover it.
-
-\clearpage
-\noindent\textbf{Query-conditioned features.}
-For each candidate \(v\), we use the released Qwen3-Embedding-8B vectors
-for its code and the issue rewrites~\cite{grepo,qwen}. Let \(z_v\)
-and \(u_j\) be these 4,096-dimensional vectors and \(A_q=A_e\cup A_i\).
-The input to the graph model is
+\textbf{Candidate set.}
+Let \(B_r(A)\) contain the anchors in \(A\) and all nodes reached by
+following incoming edges for at most \(r\) hops. Let \(F\) retain only
+functions and classes. In the standard one-hop configuration, the two
+anchor sets contribute candidates according to
 \begin{equation}
-  x_v = [z_v^\top u_1,\ldots,z_v^\top u_5,
-               \mathbf{1}\{v\in A_q\}]^\top .
+  C_q=B_1(A_e)\cup F\bigl(B_1(A_i)\bigr).
+  \label{eq:candidates}
+\end{equation}
+We retain the edges between selected nodes to form the induced
+subgraph. The lexical branch can retain other node types, including
+files. Section~\ref{sec:protocol} describes the temporal filtering
+used in the saved GAT runs.
+
+\textbf{Extraction radius.}
+The radius determines which nodes the model can rank. Increasing the
+number of attention layers changes how far information travels within
+the selected subgraph, but cannot recover a node outside \(C_q\).
+We vary the radius independently of model depth in
+Section~\ref{sec:radius}.
+
+\textbf{Query--node similarity.}
+We use the precomputed 4,096-dimensional Qwen3 embeddings \(z_v\)
+for node \(v\) and \(u_j\) for rewrite \(q_j\). Their inner product
+\(s_j(v)=z_v^\top u_j\) measures the match to that rewrite. We compute
+these products directly from the stored vectors. Their magnitudes
+therefore depend on the vector norms.
+
+\textbf{Anchor indicator.}
+We append a binary feature to distinguish an initial match from a node
+reached only through expansion. With \(A_q=A_e\cup A_i\), the model
+receives the six-dimensional vector
+\begin{equation}
+  x_v=[s_1(v),\ldots,s_5(v),\mathbf{1}\{v\in A_q\}]^\top .
   \label{eq:features}
 \end{equation}
-The first five entries are dot products, with zero padding for missing
-rewrites. The last entry indicates anchor membership. Unlike the maximum
-in Equation~\eqref{eq:dense}, this representation preserves the pattern
-of agreement across rewrites. The graph implementation uses the supplied
-vectors directly, so the scale of these features depends on their norms.
+We pad missing similarity entries with zeros. Two nodes with the same
+maximum similarity may have different scores on the remaining rewrites.
+The feature vector preserves these differences.
 
+\textbf{Candidate selection and scoring.}
+If \texttt{read} is the only anchor in the example above, its indicator
+is one and that of \texttt{parse} is zero. Removing the indicator
+leaves both nodes in the subgraph. This distinction allows us to test
+whether knowing which nodes initiated the search helps the model rank
+an otherwise identical set of candidates.
+
+\clearpage
 \section{Graph attention and training}
+\label{sec:gat}
 
-An input projection maps \(x_v\) to a hidden state \(h_v\). Each graph
-attention layer combines messages from incoming neighbors
-\(\mathcal{N}(v)\)~\cite{gat}. For a single head, let \(e_{uv}\) be
-the learned attention score for an edge from \(u\) to \(v\), computed
-from the two hidden states and the relation embedding. The aggregate is
+\textbf{Node and relation embeddings.}
+A learned linear projection maps \(x_v\) to a 128-dimensional hidden
+state \(h_v\). We also assign each directed relation type a learned
+32-dimensional embedding \(r_{uv}\). This allows the model to
+distinguish, for example, a call from a containment relation.
+
+\textbf{Attention weights.}
+For one attention head, the score of an incoming edge \(u\to v\)
+depends on the states of both nodes and their relation~\cite{gat}.
+Let \(W\) and \(W_e\) project node and relation features, respectively.
+With learned attention vectors \(a_s,a_t,a_e\), the edge score is
 \begin{equation}
-  m_v=\sum_{u\in\mathcal{N}(v)}\alpha_{uv}Wh_u,\qquad
+  e_{uv}=\operatorname{LeakyReLU}\bigl(
+    a_s^\top W h_u+a_t^\top W h_v+a_e^\top W_e r_{uv}\bigr).
+  \label{eq:edge-score}
+\end{equation}
+\textbf{Message aggregation.}
+We normalize these scores over the incoming neighborhood
+\(\mathcal{N}(v)\) and aggregate the transformed neighbor states,
+\begin{equation}
   \alpha_{uv}=\frac{\exp(e_{uv})}
-  {\sum_{w\in\mathcal{N}(v)}\exp(e_{wv})}.
+    {\sum_{w\in\mathcal{N}(v)}\exp(e_{wv})},
+  \qquad
+  m_v=\sum_{u\in\mathcal{N}(v)}\alpha_{uv}Wh_u .
   \label{eq:attention}
 \end{equation}
-The model concatenates the head outputs and combines the update with
-the previous state through a residual projection. A feedforward network
-maps the final state to a scalar score \(f_v\).
+Since the initial features depend on the report, the same caller can
+receive different weights for different issues.
 
-Training compares each modified candidate \(p\in C_q\cap G_q\) with
-each remaining candidate \(n\in C_q\setminus G_q\). The pairwise
-ranking loss is
+\textbf{Node update.}
+Each of four heads produces a 32-dimensional message. We concatenate
+the messages and apply a ReLU activation. A residual projection then
+combines this update with the previous state, preserving a direct path
+for each node's own features. After four layers, a three-layer
+feedforward network maps each final state to a scalar score \(f_v\).
+
+\textbf{Ranking objective.}
+For each training issue, we pair each modified candidate
+\(p\in C_q\cap G_q\) with every remaining candidate
+\(n\in C_q\setminus G_q\). We average the following loss over all
+such pairs within the issue,
 \begin{equation}
   \ell(p,n)=\max(0,1-f_p+f_n).
   \label{eq:loss}
 \end{equation}
-We average the loss over pairs within each issue. An issue with no
-positive candidate yields no training pairs. At evaluation, the same
-issue contributes zero recall because all modified definitions remain
-in the denominator.
+A pair incurs no loss once the modified node scores at least one unit
+above the other node. We skip training issues with no positive candidate.
+
+\textbf{Inference.}
+We rank candidates by \(\sigma(f_v)\), where \(\sigma\) is the sigmoid
+function, and map the top twenty predictions back to repository node
+identifiers. Every modified definition remains in the evaluation
+denominator, including those outside the candidate graph.

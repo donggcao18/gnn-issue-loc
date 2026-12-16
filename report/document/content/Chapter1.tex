@@ -15,7 +15,7 @@ whose name appears in an error message can receive a high score even
 when the relevant behavior resides in a dependency. A repository graph
 makes such dependencies explicit. A graph neural network (GNN) can use
 the relevance of neighboring definitions to estimate the relevance of a
-candidate~\cite{gat,grepo}. The same mechanism may also promote unrelated
+candidate~\cite{gat}. The same mechanism may also promote unrelated
 callers of a frequently used function.
 
 We investigate how much of a fix a graph attention network (GAT) recovers
@@ -24,12 +24,11 @@ excluded from supervised training. This setting tests whether the model
 can use relationships learned in other projects when the identifiers,
 module boundaries and distribution of changes differ.
 
-We use the repository graphs, issue rewrites, patch labels and GAT
-implementation released with GREPO~\cite{grepo}. We construct a
-repository-disjoint evaluation subset and implement full-snapshot
-retrieval with two frozen code encoders. We further examine how the
-features supplied to the GAT and the radius of the candidate graph affect
-localization. These comparisons distinguish the selection of candidate
-definitions from their subsequent ranking.
+We construct a repository-disjoint split of the GREPO
+benchmark~\cite{grepo} to compare graph attention with sparse and dense
+retrieval. We train the GAT on 59 repositories and reserve nine
+repositories for evaluation. We examine how the extraction radius
+affects the set of reachable definitions and how query similarity,
+anchor membership and edge types influence their ranking.
 
 \introResult

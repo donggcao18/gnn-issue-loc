@@ -5,9 +5,12 @@
 \newcommand{\slot}[1]{\textcolor{teal}{\textsf{\small[#1]}}}
 \newcommand{\matchedN}{\slot{issue count}}
 \newcommand{\missingN}{\slot{missing records by method}}
-\newcommand{\primaryGAT}{GAT~\slot{A/B}}
+\newcommand{\primaryGAT}{GAT}
 \newcommand{\baselineName}{\slot{retrieval baseline}}
-\newcommand{\primaryScore}{\slot{GAT score}}
+% Replace \pending with the numeric Hit@10 for the selected GAT.
+\newcommand{\gatTen}{\pending}
+\newcommand{\primaryScore}{\ifx\gatTen\emptyScore\slot{GAT score}\else\gatTen\fi}
+\newcommand{\emptyScore}{\pending}
 \newcommand{\baselineScore}{\slot{baseline score}}
 \newcommand{\scoreGap}{\slot{signed difference}}
 \newcommand{\headlineResult}{%
@@ -18,24 +21,51 @@
 \newcommand{\cutoffFinding}{\slot{Relative performance across cutoffs or repositories.}}
 \newcommand{\conclusionFinding}{\slot{Interpretation of the performance gap and the strongest supporting result.}}
 
-% Main table. Insert \primaryScore and \baselineScore in the relevant
-% Hit@10 cells after identifying the primary run and retrieval comparator.
+% Main table. Scores on the held-out issues only. One selected GAT.
+% Set \gatTen above for both the headline and main Hit@10 cell.
+% Use \baselineScore in the comparator's Hit@10 cell after filling its value.
 \newcommand{\mainRows}{%
-UniXcoder & \pending & \pending & \pending & \pending\\
-CodeRankEmbed & \pending & \pending & \pending & \pending\\
+Sparse & BM25 & \pending & \pending & \pending & \pending\\
 \midrule
-GAT A & \pending & \pending & \pending & \pending\\
-GAT B & \pending & \pending & \pending & \pending\\
+Dense & UniXcoder & \pending & \pending & \pending & \pending\\
+      & CodeRankEmbed & \pending & \pending & \pending & \pending\\
+      & CodeSage & \pending & \pending & \pending & \pending\\
+\midrule
+Graph & GAT & \pending & \pending & \gatTen & \pending\\
 }
+\newcommand{\sparseFinding}{\slot{BM25 versus the strongest dense baseline at rank ten.}}
+\newcommand{\bmDetails}{\slot{BM25 tokenizer, rewrite aggregation, \(k_1\) and \(b\).}}
+\newcommand{\sageDetails}{\slot{CodeSage checkpoint and pooling.}}
 
-% E7. Last column = variant Hit@10 minus reference Hit@10 (percentage points).
-\newcommand{\featureReference}{\slot{reference configuration}}
-\newcommand{\ablationRows}{%
-Full GAT & \pending & \pending & \pending & Reference\\
-Without similarity features & \pending & \pending & \pending & \pending\\
-Without anchor indicator & \pending & \pending & \pending & \pending\\
+% Tuning uses validation data from the training repositories only.
+\newcommand{\validationDetails}{\slot{Ordering key and validation issue count.}}
+\newcommand{\selectedLR}{\slot{learning rate}}
+\newcommand{\selectedBS}{\slot{batch size}}
+\newcommand{\validationBest}{\slot{validation score}}
+\newcommand{\tuningRows}{%
+\(10^{-4}\) & 1  & \pending & \pending & \pending & \pending\\
+            & 5  & \pending & \pending & \pending & \pending\\
+            & 10 & \pending & \pending & \pending & \pending\\
+\midrule
+\(5\times10^{-5}\) & 1  & \pending & \pending & \pending & \pending\\
+                   & 5  & \pending & \pending & \pending & \pending\\
+                   & 10 & \pending & \pending & \pending & \pending\\
+\midrule
+\(10^{-5}\) & 1  & \pending & \pending & \pending & \pending\\
+            & 5  & \pending & \pending & \pending & \pending\\
+            & 10 & \pending & \pending & \pending & \pending\\
 }
-\newcommand{\featureFinding}{\slot{Signed effects of removing each feature group and their relative magnitude.}}
+\newcommand{\tuningFinding}{\slot{Effect of learning rate at a fixed batch size and of batch size at a fixed learning rate.}}
+
+% E7. Last column = variant Hit@10 minus full GAT Hit@10 (percentage points).
+% Share the main score only if the evaluation issues and checkpoint match.
+\newcommand{\ablationRows}{%
+Full GAT & \pending & \pending & \pending & \pending & Ref.\\
+\texttt{woAnchor} & \pending & \pending & \pending & \pending & \pending\\
+\texttt{woSimilarity} & \pending & \pending & \pending & \pending & \pending\\
+\texttt{woEdgeType} & \pending & \pending & \pending & \pending & \pending\\
+}
+\newcommand{\featureFinding}{\slot{Signed changes in Hit@10 for the three ablations.}}
 
 % E9. Radius, mean nodes, coverage (%), Hit@10 (%) and seconds per issue.
 \newcommand{\radiusCheckpoint}{\slot{checkpoint ID}}
@@ -49,17 +79,17 @@ Without anchor indicator & \pending & \pending & \pending & \pending\\
 \newcommand{\capFinding}{\slot{Fraction of issues reaching the node limit at each radius.}}
 
 % Supplementary tables. Counts describe the full eligible evaluation set.
-% Repository, eligible issues, UniXcoder, CodeRankEmbed, GAT A, GAT B.
+% Repository, eligible issues, BM25, UniXcoder, CodeRankEmbed, CodeSage, GAT.
 \newcommand{\repoRows}{%
-DVC & 1,102 & \pending & \pending & \pending & \pending\\
-GeoPandas & 578 & \pending & \pending & \pending & \pending\\
-Streamlink & 820 & \pending & \pending & \pending & \pending\\
-NetworkX & 980 & \pending & \pending & \pending & \pending\\
-pydicom & 276 & \pending & \pending & \pending & \pending\\
-SQLFluff & 1,437 & \pending & \pending & \pending & \pending\\
-Poetry & 460 & \pending & \pending & \pending & \pending\\
-urllib3 & 336 & \pending & \pending & \pending & \pending\\
-Shapely & 239 & \pending & \pending & \pending & \pending\\
+DVC & 1,102 & \pending & \pending & \pending & \pending & \pending\\
+GeoPandas & 578 & \pending & \pending & \pending & \pending & \pending\\
+Streamlink & 820 & \pending & \pending & \pending & \pending & \pending\\
+NetworkX & 980 & \pending & \pending & \pending & \pending & \pending\\
+pydicom & 276 & \pending & \pending & \pending & \pending & \pending\\
+SQLFluff & 1,437 & \pending & \pending & \pending & \pending & \pending\\
+Poetry & 460 & \pending & \pending & \pending & \pending & \pending\\
+urllib3 & 336 & \pending & \pending & \pending & \pending & \pending\\
+Shapely & 239 & \pending & \pending & \pending & \pending & \pending\\
 }
 
 % Label count, eligible issues, coverage, baseline Hit@10, GAT Hit@10.

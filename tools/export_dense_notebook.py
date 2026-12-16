@@ -6,6 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [
     "modal_grepo.py",
+    "modal_transfer.py",
+    "tools/modal_workflow.py",
     "tools/dense_inputs.py",
     "tools/dense_retrieval.py",
     "tools/modal_pipeline.py",
@@ -20,7 +22,7 @@ def export():
     notebook = json.loads((ROOT / "dense_retrieval.ipynb").read_text(encoding="utf8"))
     cells = notebook["cells"]
     cells[0]["source"][-1] = (
-        "On Kaggle, enable Internet and attach `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. "
+        "On Kaggle, enable Internet and attach `MODAL_TOKEN_ID_lv` and `MODAL_TOKEN_SECRET_lv`. "
         "The project files are bundled in the collapsed setup cell. "
         "CodeSage and CodeRankEmbed load their publishers' custom Hugging Face code."
     )

@@ -1,11 +1,11 @@
-"""Transfer or verify the files selected by the training notebook."""
+"""Transfer or verify files for the training and dense retrieval notebooks."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import shutil
 import os
 import json
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import modal
 
 app = modal.App("grepo-selective-transfer")
@@ -133,16 +133,8 @@ def transfer(spec):
     return len(spec["files"])
 
 
-@app.local_entrypoint()
-def main(plan_file: str, verify_only: bool = False):
-    plan = json.loads(Path(plan_file).read_text(encoding="utf8"))
-    jobs = [dict(repo=group["repo"], files=group["files"], root=plan["root"],
-                 api=plan["api"], verify_only=verify_only)
-            for group in plan["groups"]]
-    paths = [row[0] for job in jobs for row in job["files"]]
-    if len(paths) != len(set(paths)) or sorted(paths) != sorted(row[0] for row in plan["files"]):
-        raise ValueError("Each selected file must belong to exactly one repository.")
-    with ThreadPoolExecutor(max_workers=plan["workers"]) as pool:
+def run_transfers(jobs, workers):
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         pending = [(job, pool.submit(transfer.remote, job)) for job in jobs]
         failed = []
         for job, future in pending:
@@ -154,3 +146,45 @@ def main(plan_file: str, verify_only: bool = False):
                 failed.append(job["repo"])
     if failed:
         raise RuntimeError(f"Selected files are incomplete or could not be checked for {failed}.")
+
+
+@app.local_entrypoint()
+def main(plan_file: str, verify_only: bool = False):
+    plan = json.loads(Path(plan_file).read_text(encoding="utf8"))
+    jobs = [dict(repo=group["repo"], files=group["files"], root=plan["root"],
+                 api=plan["api"], verify_only=verify_only)
+            for group in plan["groups"]]
+    paths = [row[0] for job in jobs for row in job["files"]]
+    if len(paths) != len(set(paths)) or sorted(paths) != sorted(row[0] for row in plan["files"]):
+        raise ValueError("Each selected file must belong to exactly one repository.")
+    run_transfers(jobs, plan["workers"])
+
+
+@app.local_entrypoint()
+def prepare_dense(dataset_root: str, repos: str):
+    """Restore missing dense inputs on the selected Volume before any GPU job."""
+    from tools.dense_inputs import dense_files
+    from tools.modal_workflow import API, CONFIGS, inventory, names
+
+    root = PurePosixPath(dataset_root)
+    if ".." in root.parts or not root.is_relative_to("/data"):
+        raise ValueError("Choose a dataset root under /data")
+    selected = repos.split(",")
+    if len(set(selected)) != len(selected) or not set(selected) <= set(names(CONFIGS / "manual_eval_9.txt")):
+        raise ValueError("Select distinct repositories from manual_eval_9.txt")
+
+    index = inventory()
+    prefix = root.relative_to("/data")
+    try:
+        sizes = {f.path.lstrip("/"): f.size for f in volume.iterdir(f"/{prefix}", recursive=True)}
+    except (FileNotFoundError, modal.exception.NotFoundError):
+        sizes = {}
+    jobs = []
+    for repo in selected:
+        rows = dense_files(repo, index)
+        missing = [row for row in rows if sizes.get(str(prefix / row[0])) != row[1]]
+        print(f"{repo}: reusing {len(rows) - len(missing)}/{len(rows)} files on {volume_name}")
+        if missing:
+            jobs.append(dict(repo=repo, files=missing, root=str(root), api=API, verify_only=False))
+    if jobs:
+        run_transfers(jobs, workers=4)

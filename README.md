@@ -28,7 +28,11 @@ The repository also includes experiment scripts for testing on repositories held
 
 Open [dense_retrieval.ipynb](dense_retrieval.ipynb) in the project directory. On Kaggle the notebook clones the `exp` branch if the project is absent. To run local edits on Kaggle before pushing, run `python tools/export_dense_notebook.py` and upload `runs/dense_retrieval_kaggle.ipynb`. Regenerate that copy after changing the source.
 
-The notebook has six steps. Set the experiment options, confirm the test repositories, check the inputs on CPU, run the encoders, compare Hit@K and inspect example matches. The last two steps read local JSON summaries and can be repeated without GPU inference.
+The notebook has six steps. Set the experiment options, confirm the test repositories, prepare and check the inputs on CPU, run the encoders, compare Hit@K and inspect example matches. The last two steps read local JSON summaries and can be repeated without GPU inference.
+
+**Run through step 3 to prepare data without a GPU.** With `prepare_inputs = True`, the notebook checks file sizes against ModelScope and restores missing or wrong-sized files to the selected Modal volume. It downloads all required Arrow shards, `dataset_info.json` and `state.json` under `01_graph_construction/savedata/repos/<repo>/`, plus any missing graphs, query rewrites and labels. Transfers resume partial files and verify downloads with SHA-256. No Qwen embeddings or GAT training are required. On subsequent runs, `prepare_inputs = False` skips ModelScope and still opens each dataset on CPU.
+
+The dense Kaggle notebook reads `MODAL_TOKEN_ID_lv` and `MODAL_TOKEN_SECRET_lv`. Use credentials for the workspace that owns both the data volume and `grepo-lib`. The same volume name in another workspace can refer to different data.
 
 The default selection is `models = ["codesage", "codebert"]`. Each selected encoder runs in its own paid GPU job. To compare all four in one notebook, use `models = ["codesage", "codebert", "unixcoder", "coderankembed"]`.
 
@@ -42,7 +46,7 @@ The default selection is `models = ["codesage", "codebert"]`. Each selected enco
 | Where to look | What it controls |
 |---|---|
 | [Manual test list](configs/repos/manual_eval_9.txt) | Default evaluation repositories |
-| [Input checks](tools/dense_inputs.py) | Open the existing graph, raw node table, rewrites and labels on CPU. Missing or unreadable inputs stop the run before GPU inference. |
+| [Preparation](modal_transfer.py) and [input checks](tools/dense_inputs.py) | Restore the selected files once, then open the graph, raw node table, rewrites and labels on CPU. Validation failures stop the run before GPU inference. |
 | [Modal launcher](modal_grepo.py) | Run the CPU check and GPU jobs using the read-only environment on `grepo-lib`. CodeSage and CodeRankEmbed load their publishers' custom code. |
 | [Retrieval and metrics](tools/dense_retrieval.py) | Encode queries and code, score candidates in memory and save predictions. Model weights are cached in `/data/runs/dense/huggingface`. |
 

@@ -30,11 +30,20 @@ Open [dense_retrieval.ipynb](dense_retrieval.ipynb) in the project directory. On
 
 The notebook has six steps. Set the experiment options, confirm the test repositories, check the inputs on CPU, run the encoders, compare Hit@K and inspect example matches. The last two steps read local JSON summaries and can be repeated without GPU inference.
 
+The default selection is `models = ["codesage", "codebert"]`. Each selected encoder runs in its own paid GPU job. To compare all four in one notebook, use `models = ["codesage", "codebert", "unixcoder", "coderankembed"]`.
+
+| Model key | Frozen checkpoint | Encoding |
+|---|---|---|
+| `codesage` | [CodeSage Base v2](https://huggingface.co/codesage/codesage-base-v2) | Append EOS and use the model's masked mean pooler. The tokenizer and model use the same pinned revision. |
+| `codebert` | [CodeBERT Base](https://huggingface.co/microsoft/codebert-base) | Use standard RoBERTa special tokens and mean-pool the last hidden states over non-padding tokens. |
+| `unixcoder` | [UniXcoder Base](https://huggingface.co/microsoft/unixcoder-base) | Use the encoder-only prefix and masked mean pooling. |
+| `coderankembed` | [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed) | Use the sentence embedding model with a search instruction on queries only. |
+
 | Where to look | What it controls |
 |---|---|
 | [Manual test list](configs/repos/manual_eval_9.txt) | Default evaluation repositories |
 | [Input checks](tools/dense_inputs.py) | Open the existing graph, raw node table, rewrites and labels on CPU. Missing or unreadable inputs stop the run before GPU inference. |
-| [Modal launcher](modal_grepo.py) | Run the CPU check and GPU jobs using the read-only environment on `grepo-lib`. CodeRankEmbed loads the publisher's custom code. |
+| [Modal launcher](modal_grepo.py) | Run the CPU check and GPU jobs using the read-only environment on `grepo-lib`. CodeSage and CodeRankEmbed load their publishers' custom code. |
 | [Retrieval and metrics](tools/dense_retrieval.py) | Encode queries and code, score candidates in memory and save predictions. Model weights are cached in `/data/runs/dense/huggingface`. |
 
 For a short first run, set `repositories = ["geopandas"]` and `max_issues = 2`. Each issue still searches its entire historical snapshot. Use `[]` and `0` for the complete [manual test set](configs/repos/manual_eval_9.txt).

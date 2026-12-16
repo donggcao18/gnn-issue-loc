@@ -9,7 +9,7 @@ def check_dependencies():
         import datasets
         import torch
         import torch_geometric
-        from transformers import RobertaModel, RobertaTokenizer
+        from transformers import AutoModel, AutoTokenizer, RobertaModel, RobertaTokenizerFast
     except ImportError as error:
         raise RuntimeError("Repair grepo-lib with modal run modal_prepare_lib.py::prepare") from error
     print("PyTorch", torch.__version__, flush=True)

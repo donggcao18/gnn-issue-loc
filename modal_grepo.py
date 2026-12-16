@@ -121,6 +121,18 @@ def unixcoder(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
     return run_dense("unixcoder", dataset_root, repos, batch_size, max_issues, chunk_size)
 
 
+@app.function(image=image, gpu=training_gpu, **resources)
+def codesage(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
+             batch_size: int = 1024, max_issues: int = 0, chunk_size: int = 8192):
+    return run_dense("codesage", dataset_root, repos, batch_size, max_issues, chunk_size)
+
+
+@app.function(image=image, gpu=training_gpu, **resources)
+def codebert(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
+             batch_size: int = 1024, max_issues: int = 0, chunk_size: int = 8192):
+    return run_dense("codebert", dataset_root, repos, batch_size, max_issues, chunk_size)
+
+
 @app.function(image=coderank_image, gpu=training_gpu, **resources)
 def coderankembed(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
                   batch_size: int = 1024, max_issues: int = 0, chunk_size: int = 8192):
@@ -131,7 +143,10 @@ def coderankembed(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "
 def dense(model: str, dataset_root: str, repos: str, result_file: str,
           batch_size: int = 1024, max_issues: int = 0, chunk_size: int = 8192):
     """Return only summary metrics and one example to the notebook."""
-    jobs = {"unixcoder": unixcoder, "coderankembed": coderankembed}
+    jobs = {"unixcoder": unixcoder, "coderankembed": coderankembed,
+            "codesage": codesage, "codebert": codebert}
+    if model not in jobs:
+        raise ValueError(f"Choose a dense model from {list(jobs)}")
     result = jobs[model].remote(dataset_root, repos, batch_size, max_issues, chunk_size)
     Path(result_file).write_text(json.dumps(result, indent=2), encoding="utf8")
 

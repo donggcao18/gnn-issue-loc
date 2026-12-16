@@ -22,7 +22,7 @@ def export():
     cells[0]["source"][-1] = (
         "On Kaggle, enable Internet and attach `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. "
         "The project files are bundled in the collapsed setup cell. "
-        "CodeRankEmbed loads its publisher's custom Hugging Face code."
+        "CodeSage and CodeRankEmbed load their publishers' custom Hugging Face code."
     )
     setup = next(cell for cell in cells if "project-setup" in cell["metadata"].get("tags", []))
     # The shared launcher mounts two extra directories for training jobs.

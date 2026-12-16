@@ -7,7 +7,9 @@ from unittest.mock import Mock, patch
 
 import torch
 
-from tools.dense_retrieval import Encoder, PREFIX, rank, evaluate_repo, summarize, score_chunk
+from tools.dense_retrieval import (
+    CODESAGE_REVISION, MODELS, Encoder, PREFIX, rank, evaluate_repo, summarize, score_chunk,
+)
 
 
 def encode(texts, query=False):
@@ -69,6 +71,53 @@ class DenseTest(unittest.TestCase):
         pooled = enc.unixcoder_batch(["a", "b"])
         self.assertEqual(tok.pad.call_args.args[0]["input_ids"], [[0, 6, 2, 8, 2], [0, 6, 2, 9, 10, 2]])
         self.assertEqual(pooled.tolist(), [[2.], [8.5]])
+
+    def test_codebert_and_codesage_encode_queries_and_nodes(self):
+        for name in ("codebert", "codesage"):
+            with self.subTest(name=name):
+                tokenizer, model = Mock(), Mock()
+                transformers = SimpleNamespace(
+                    AutoTokenizer=tokenizer, AutoModel=model,
+                    RobertaTokenizerFast=tokenizer, RobertaModel=model,
+                )
+                with patch.dict("sys.modules", {"transformers": transformers}):
+                    encoder = Encoder(name, "cpu", batch_size=2, max_length=32)
+                if name == "codesage":
+                    options = dict(trust_remote_code=True, revision=CODESAGE_REVISION)
+                    tokenizer.from_pretrained.assert_called_once_with(
+                        MODELS[name], add_eos_token=True, **options)
+                    model.from_pretrained.assert_called_once_with(MODELS[name], **options)
+                else:
+                    tokenizer.from_pretrained.assert_called_once_with(MODELS[name])
+                    model.from_pretrained.assert_called_once_with(MODELS[name])
+                encoder.tokenizer.return_value.to.return_value = {
+                    "attention_mask": torch.tensor([[1, 1], [1, 0]])}
+                encoder.model.return_value = SimpleNamespace(
+                    last_hidden_state=torch.tensor([[[2., 2.], [2., -2.]], [[0., 5.], [9., 1.]]]),
+                    pooler_output=torch.tensor([[0., 4.], [3., 0.]]),
+                )
+                for query in (True, False):
+                    vectors = encoder(["x", "longer"], query=query)
+                    encoder.tokenizer.assert_called_with(
+                        ["longer", "x"], padding=True, truncation=True, max_length=32,
+                        return_token_type_ids=False, return_tensors="pt")
+                    expected = torch.eye(2) if name == "codesage" else torch.eye(2).flip(0)
+                    torch.testing.assert_close(vectors, expected)
+
+    def test_notebook_model_selection(self):
+        root = Path(__file__).resolve().parents[1]
+        cells = json.loads((root / "dense_retrieval.ipynb").read_text(encoding="utf8"))["cells"]
+        config = next(c for c in cells if c["source"][0].startswith("models = "))
+        selection = next(c for c in cells if c["source"][0].startswith("held_out = "))
+        env = {"project": root}
+        exec("".join(config["source"]), env)
+        self.assertEqual(env["models"], ["codesage", "codebert"])
+        env["models"] = list(MODELS)
+        exec("".join(selection["source"]), env)
+        self.assertEqual(set(env["available"]), set(MODELS))
+        env["models"] = ["codebert", "codebert"]
+        with self.assertRaises(ValueError):
+            exec("".join(selection["source"]), env)
 
     def test_retry_only_failed_batch_and_restore_order(self):
         enc = Encoder.__new__(Encoder)

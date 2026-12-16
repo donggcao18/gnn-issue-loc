@@ -10,7 +10,14 @@ import torch
 import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[1]
-MODELS = {"unixcoder": "microsoft/unixcoder-base", "coderankembed": "nomic-ai/CodeRankEmbed"}
+MODELS = {
+    "unixcoder": "microsoft/unixcoder-base",
+    "coderankembed": "nomic-ai/CodeRankEmbed",
+    "codesage": "codesage/codesage-base-v2",
+    "codebert": "microsoft/codebert-base",
+}
+# CodeSage ships its own Transformers model and tokenizer. Pin both together.
+CODESAGE_REVISION = "92eac4f44c8674638f039f1b0d8280f2539cb4c7"
 PREFIX = "Represent this query for searching relevant code: "
 KS = (1, 5, 10, 20)
 DEFAULT_BATCH = 1024
@@ -21,15 +28,23 @@ class Encoder:
     def __init__(self, name, device, batch_size, max_length):
         self.name, self.device = name, device
         self.batch_size, self.max_length = batch_size, max_length
-        if name == "unixcoder":
+        if name in {"unixcoder", "codebert"}:
             from transformers import RobertaModel, RobertaTokenizerFast
             self.tokenizer = RobertaTokenizerFast.from_pretrained(MODELS[name])
             self.model = RobertaModel.from_pretrained(MODELS[name]).to(device).eval()
-        else:
+        elif name == "codesage":
+            from transformers import AutoModel, AutoTokenizer
+            options = dict(revision=CODESAGE_REVISION, trust_remote_code=True)
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                MODELS[name], add_eos_token=True, **options)
+            self.model = AutoModel.from_pretrained(MODELS[name], **options).to(device).eval()
+        elif name == "coderankembed":
             from sentence_transformers import SentenceTransformer
             self.model = SentenceTransformer(MODELS[name], device=device, trust_remote_code=True)
             self.model.max_seq_length = max_length
             self.model.eval()
+        else:
+            raise ValueError(f"Unknown dense model: {name}")
 
     def unixcoder_batch(self, texts):
         tok = self.tokenizer
@@ -41,6 +56,9 @@ class Encoder:
                      max_length=self.max_length - 4)["input_ids"]
         ids = [prefix + row + [tok.sep_token_id] for row in tokens]
         batch = tok.pad({"input_ids": ids}, padding=True, return_tensors="pt").to(self.device)
+        return self.mean_pool(batch)
+
+    def mean_pool(self, batch):
         hidden = self.model(**batch).last_hidden_state
         mask = batch["attention_mask"].unsqueeze(-1)
         return (hidden * mask).sum(1) / mask.sum(1)
@@ -76,7 +94,16 @@ class Encoder:
                 texts = [PREFIX + t for t in texts]
             return self.model.encode(texts, batch_size=self.batch_size, convert_to_tensor=True,
                                      show_progress_bar=False, prompt="")
-        return self.unixcoder_batch(texts)
+        if self.name == "unixcoder":
+            return self.unixcoder_batch(texts)
+        batch = self.tokenizer(
+            texts, padding=True, truncation=True, max_length=self.max_length,
+            return_token_type_ids=False, return_tensors="pt",
+        ).to(self.device)
+        if self.name == "codesage":
+            # The checkpoint pools non-padding tokens, including the final EOS.
+            return self.model(**batch).pooler_output
+        return self.mean_pool(batch)
 
 
 def read_texts(nodes, idx):
@@ -285,6 +312,8 @@ def main():
     encoder = Encoder(args.model, device, args.batch_size, args.max_length)
     summary = dict(model=MODELS[args.model], max_length=args.max_length, max_issues=args.max_issues,
                    batch_size=args.batch_size, chunk_size=args.chunk_size, repositories={})
+    if args.model == "codesage":
+        summary["revision"] = CODESAGE_REVISION
     all_rows = []
     for repo in repos:
         print(f"Retrieving {repo}", flush=True)

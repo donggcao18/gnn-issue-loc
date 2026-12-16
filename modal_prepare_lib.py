@@ -91,7 +91,8 @@ def check_dense():
 
     python = str(Path(lib_mount) / "venv-py311/bin/python")
     for name, path, extra in (
-        ("UniXcoder", "", "from transformers import RobertaModel, RobertaTokenizer"),
+        ("UniXcoder, CodeBERT and CodeSage", "",
+         "from transformers import AutoModel, AutoTokenizer, RobertaModel, RobertaTokenizerFast"),
         ("CodeRankEmbed", "/opt/dense", "from sentence_transformers import SentenceTransformer; import einops"),
     ):
         print(f"Checking {name}", flush=True)

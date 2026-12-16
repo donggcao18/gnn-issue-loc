@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from tools.dense_inputs import dense_files
+from tools.dense_inputs import dense_files, qwen_paths
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +32,15 @@ class DensePreparationTest(unittest.TestCase):
         del self.index[self.paths[1]]
         with self.assertRaisesRegex(ValueError, "state.json"):
             dense_files("dvc", self.index)
+
+    def test_qwen_needs_only_graph_labels_and_stored_vectors(self):
+        vectors = list(qwen_paths("dvc"))
+        self.index[vectors[1]] = {"Size": 4096, "Sha256": "b" * 64}
+        no_table = {k: v for k, v in self.index.items() if "savedata" not in k}
+        self.assertEqual([r[0] for r in dense_files("dvc", no_table, ["qwen3"])],
+                         self.paths[4:] + vectors)
+        self.assertEqual([r[0] for r in dense_files("dvc", self.index, ["qwen3", "codebert"])],
+                         self.paths + vectors)
 
     def test_empty_partial_and_ready_volume(self):
         # Keep the real entrypoint logic, but run without the Modal SDK or credentials.
@@ -80,6 +89,11 @@ class DensePreparationTest(unittest.TestCase):
         exec(prepare, env)
         self.assertEqual(run.call_count, 3)
         self.assertIn("modal_grepo.py::check_dense_inputs", run.call_args.args[0])
+        self.assertEqual(run.call_args.args[0][-2:], ["--models", "codebert"])
+        env["models"] = ["qwen3"]
+        with self.assertRaisesRegex(RuntimeError, "step 3"):
+            exec(retrieve, env)
+        env["models"] = ["codebert"]
         env["volume"] = "other"
         with self.assertRaisesRegex(RuntimeError, "step 3"):
             exec(retrieve, env)

@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,9 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import torch
+from safetensors.torch import save_file
 
+from tools.dense_inputs import qwen_paths
 from tools.dense_retrieval import (
-    CODESAGE_REVISION, MODELS, Encoder, PREFIX, rank, evaluate_repo, summarize, score_chunk,
+    CODESAGE_REVISION, MODELS, Encoder, PREFIX, QwenVectors, main, rank, evaluate_repo, summarize, score_chunk,
 )
 
 
@@ -31,6 +34,42 @@ class DenseTest(unittest.TestCase):
         expected = [[(1, 1.), (0, 0.)], [(3, 1.), (1, 0.)]]
         for chunk in (1, 2, 1024):
             self.assertEqual(rank(self.issues, self.graph, self.nodes, encode, chunk), expected)
+
+    def test_stored_qwen_cpu_cli_without_text_or_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            labels = root / "03_graph_feature_construction/rewriter/dvc"
+            labels.mkdir(parents=True)
+            rewrites = {str(i): {"query": q} for i, q, *_ in reversed(self.issues)}
+            (labels / "rewriter_output_post.json").write_text(json.dumps(rewrites))
+            (labels / "anchor_node.json").write_text("{}")
+            code, query = [root / name for name in qwen_paths("dvc")]
+            for path in (code, query):
+                path.parent.mkdir(parents=True)
+            save_file({"embeddings": 3 * encode([n["name"] for n in self.nodes]).double()}, code)
+            save_file({f"issue_{i}": 7 * encode(q) for i, q, *_ in self.issues}, query)
+            output = root / "results"
+            argv = ["dense_retrieval.py", "--dataset-root", tmp, "--model", "qwen3",
+                    "--repos", "dvc", "--chunk-size", "1", "--output", str(output)]
+            with patch.dict("sys.modules", {
+                "datasets": None,
+                "bugloc_data": SimpleNamespace(prepare_training_data_fast=lambda *a: self.issues),
+            }), patch("torch.load", return_value=self.graph), patch("sys.argv", argv), \
+                    patch("sys.path", sys.path.copy()), \
+                    patch("tools.dense_retrieval.Encoder", side_effect=AssertionError):
+                main()
+            summary = json.loads((output / "summary.json").read_text())
+            self.assertEqual(summary["device"], "cpu")
+            self.assertEqual(summary["overall"]["Hit@20"], .75)
+            rows = [json.loads(r) for r in (output / "dvc.jsonl").read_text().splitlines()]
+            self.assertEqual([[(m["node_id"], m["score"]) for m in r["matches"]] for r in rows],
+                             rank(self.issues, self.graph, self.nodes, encode))
+            save_file({"issue_1": torch.ones(2, 2)}, query)
+            with self.assertRaisesRegex(ValueError, "issue_2"):
+                QwenVectors(root, "dvc", 5, rewrites)
+            save_file({"issue_2": torch.ones(1, 3)}, query)
+            with self.assertRaisesRegex(ValueError, "mismatched"):
+                QwenVectors(root, "dvc", 5, rewrites)
 
     def test_global_denominator_and_pairs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -111,7 +150,7 @@ class DenseTest(unittest.TestCase):
         selection = next(c for c in cells if c["source"][0].startswith("held_out = "))
         env = {"project": root}
         exec("".join(config["source"]), env)
-        self.assertEqual(env["models"], ["codesage", "codebert"])
+        self.assertEqual(env["models"], ["qwen3"])
         env["models"] = list(MODELS)
         exec("".join(selection["source"]), env)
         self.assertEqual(set(env["available"]), set(MODELS))

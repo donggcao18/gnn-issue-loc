@@ -11,6 +11,7 @@ import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = {
+    "qwen3": "Qwen/Qwen3-Embedding-8B",
     "unixcoder": "microsoft/unixcoder-base",
     "coderankembed": "nomic-ai/CodeRankEmbed",
     "codesage": "codesage/codesage-base-v2",
@@ -22,6 +23,40 @@ PREFIX = "Represent this query for searching relevant code: "
 KS = (1, 5, 10, 20)
 DEFAULT_BATCH = 1024
 DEFAULT_CHUNK = 8192
+
+
+class QwenVectors:
+    """Memory-map the released vectors. Row IDs match graph IDs, queries use issue IDs."""
+    def __init__(self, root, repo, num_nodes, rewrites):
+        from safetensors import safe_open
+        from tools.dense_inputs import qwen_paths
+
+        code_path, query_path = qwen_paths(repo)
+        with safe_open(root / code_path, framework="pt", device="cpu") as data:
+            key = "embeddings" if "embeddings" in data.keys() else "tensor"
+            self.code = data.get_tensor(key)
+        if self.code.ndim != 2 or len(self.code) < num_nodes:
+            raise ValueError(f"{repo}: code shape {self.code.shape} does not cover {num_nodes} nodes")
+        self.queries = {}
+        with safe_open(root / query_path, framework="pt", device="cpu") as data:
+            keys = set(data.keys())
+            for issue_id, record in rewrites.items():
+                queries = record.get("query")
+                if not queries:
+                    continue
+                key = f"issue_{issue_id}"
+                if key not in keys:
+                    raise ValueError(f"{repo}: missing Qwen3 vectors for {key}")
+                vectors = data.get_tensor(key)
+                if vectors.shape != (len(queries), self.code.shape[1]):
+                    raise ValueError(f"{repo}: mismatched Qwen3 shape {vectors.shape} for {key}")
+                self.queries[int(issue_id)] = vectors
+
+    def query_vectors(self, issues):
+        vectors = torch.cat([self.queries[row[0]] for row in issues]).float()
+        if not torch.isfinite(vectors).all() or (vectors.norm(dim=1) == 0).any():
+            raise ValueError("Invalid stored Qwen3 query vector")
+        return F.normalize(vectors, dim=1)
 
 
 class Encoder:
@@ -142,7 +177,10 @@ def encode_queries(issues, encode):
     queries = [row[1] for row in issues]
     if any(not isinstance(q, list) or not q or not all(isinstance(t, str) for t in q) for q in queries):
         raise ValueError("Expected a nonempty list of rewrites per issue")
-    vectors = encode([text for group in queries for text in group], query=True)
+    if isinstance(encode, QwenVectors):
+        vectors = encode.query_vectors(issues)
+    else:
+        vectors = encode([text for group in queries for text in group], query=True)
     counts = torch.tensor([len(group) for group in queries], device=vectors.device)
     owners = torch.arange(len(issues), device=vectors.device).repeat_interleave(counts)
     return vectors, owners
@@ -194,10 +232,36 @@ def score_and_merge(graph, times, idx, vectors, owners, code, best, ids):
     return best, ids
 
 
+def vector_chunks(nodes, candidates, size, encode):
+    if isinstance(encode, QwenVectors):
+        for idx in candidates.split(size):
+            # Gather first so the full embedding matrix never needs a float32 copy.
+            code = encode.code.index_select(0, idx).float()
+            if not torch.isfinite(code).all():
+                raise ValueError("Non-finite stored Qwen3 code vector")
+            valid = code.norm(dim=1) > 0
+            if not valid.all():
+                print(f"Skipping {int((~valid).sum())} zero code vectors", flush=True)
+                idx, code = idx[valid], code[valid]
+            if len(idx):
+                yield idx, F.normalize(code, dim=1), 0
+        return
+    for idx, texts in code_chunks(nodes, candidates, size):
+        # Identical text can occur at different commits. Keep separate IDs and lifetimes.
+        unique = list(dict.fromkeys(texts))
+        code = encode(unique)
+        if len(unique) < len(texts):
+            positions = {text: i for i, text in enumerate(unique)}
+            inverse = torch.tensor([positions[text] for text in texts], device=code.device)
+            code = code.index_select(0, inverse)
+        yield idx, code, len(unique)
+        del code
+
+
 @torch.inference_mode()
 def rank(issues, graph, nodes, encode, chunk_size=DEFAULT_CHUNK):
-    """Keep only top 20 per issue while streaming code chunks through the encoder."""
-    if len(nodes) < graph.num_nodes:
+    """Keep only top 20 per issue while streaming code vectors in chunks."""
+    if nodes is not None and len(nodes) < graph.num_nodes:
         raise ValueError("Node text table does not cover the graph")
     times = torch.tensor([int(row[-1]["issue_time"]) for row in issues], dtype=torch.long)
     if (times < 0).any():
@@ -213,18 +277,11 @@ def rank(issues, graph, nodes, encode, chunk_size=DEFAULT_CHUNK):
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
     done = encoded = 0
-    for idx, texts in code_chunks(nodes, candidates, chunk_size):
-        # Identical text can occur at different commits. Keep separate IDs and lifetimes.
-        unique = list(dict.fromkeys(texts))
-        code = encode(unique)
-        if len(unique) < len(texts):
-            positions = {text: i for i, text in enumerate(unique)}
-            inverse = torch.tensor([positions[text] for text in texts], device=device)
-            code = code.index_select(0, inverse)
+    for idx, code, count in vector_chunks(nodes, candidates, chunk_size, encode):
         best, ids = score_and_merge(graph, times, idx, vectors, owners, code, best, ids)
         del code
         done += len(idx)
-        encoded += len(unique)
+        encoded += count
         if done == len(idx) or done == len(candidates) or done % (4 * chunk_size) == 0:
             memory = ""
             if device.type == "cuda":
@@ -232,23 +289,25 @@ def rank(issues, graph, nodes, encode, chunk_size=DEFAULT_CHUNK):
                 memory = f", peak allocated {torch.cuda.max_memory_allocated(device) / 2**30:.2f} GiB"
             speed = done / (perf_counter() - started)
             batch = getattr(encode, "batch_size", None)
-            print(f"Ranked {done}/{len(candidates)} nodes, {encoded} encoded, batch limit {batch}, "
+            source = f"{encoded} encoded, batch limit {batch}" if batch else "stored vectors"
+            print(f"Ranked {done}/{len(candidates)} nodes, {source}, "
                   f"{speed:.1f} nodes/s{memory}", flush=True)
     return [[(i, s) for i, s in zip(row, values) if s != -float("inf")]
             for row, values in zip(ids.tolist(), best.tolist())]
 
 
-def load_inputs(root, repo):
+def load_inputs(root, repo, need_text=True):
     """Open the prepared GREPO files directly, using the same checks on CPU and GPU."""
-    from datasets import load_from_disk
-
     base = root / "01_graph_construction"
     graph = torch.load(base / "pyggraph" / f"{repo}.timed.pt", map_location="cpu",
                        mmap=True, weights_only=False)
-    node_dir = base / "savedata/repos" / repo
-    nodes = load_from_disk(str(node_dir)).select_columns(["path", "name", "attr"])
-    if not len(nodes) or len(nodes) < graph.num_nodes:
-        raise ValueError(f"{node_dir} has {len(nodes)} rows for {graph.num_nodes} graph nodes")
+    nodes = None
+    if need_text:
+        from datasets import load_from_disk
+        node_dir = base / "savedata/repos" / repo
+        nodes = load_from_disk(str(node_dir)).select_columns(["path", "name", "attr"])
+        if not len(nodes) or len(nodes) < graph.num_nodes:
+            raise ValueError(f"{node_dir} has {len(nodes)} rows for {graph.num_nodes} graph nodes")
     folder = root / "03_graph_feature_construction/rewriter" / repo
     rewrites = json.loads((folder / "rewriter_output_post.json").read_text(encoding="utf8"))
     anchors = json.loads((folder / "anchor_node.json").read_text(encoding="utf8"))
@@ -258,7 +317,9 @@ def load_inputs(root, repo):
 def evaluate_repo(root, repo, encoder, limit, output, chunk_size=DEFAULT_CHUNK):
     from bugloc_data import prepare_training_data_fast
 
-    graph, nodes, rewrites, anchors = load_inputs(root, repo)
+    graph, nodes, rewrites, anchors = load_inputs(root, repo, need_text=encoder is not None)
+    if encoder is None:
+        encoder = QwenVectors(root, repo, graph.num_nodes, rewrites)
     issues = sorted(prepare_training_data_fast(rewrites, anchors, {}, graph), key=lambda x: x[0])
     if not issues:
         raise ValueError(f"No eligible test issues in {repo}")
@@ -270,8 +331,11 @@ def evaluate_repo(root, repo, encoder, limit, output, chunk_size=DEFAULT_CHUNK):
             truth = set(info["gt_nodes"])
             pairs = []
             for node_id, score in matches:
-                row = nodes[node_id]
-                pairs.append(dict(node_id=node_id, path=row["path"], name=row["name"], score=score))
+                pair = dict(node_id=node_id, score=score)
+                if nodes is not None:
+                    row = nodes[node_id]
+                    pair.update(path=row["path"], name=row["name"])
+                pairs.append(pair)
             hits = {f"Hit@{k}": len(truth.intersection(i for i, _ in matches[:k])) / len(truth)
                     for k in KS}
             metrics.append(hits)
@@ -296,7 +360,7 @@ def main():
     parser.add_argument("--max-length", type=int, default=512)
     parser.add_argument("--max-issues", type=int, default=0, help="Per repository, 0 for all")
     args = parser.parse_args()
-    sys.path.insert(0, str(ROOT / "GNN_Joint_Train"))
+    sys.path[:0] = [str(ROOT), str(ROOT / "GNN_Joint_Train")]
     allowed = (ROOT / "configs/repos/manual_eval_9.txt").read_text().split()
     repos = args.repos or allowed
     if len(set(repos)) != len(repos) or not set(repos) <= set(allowed):
@@ -306,12 +370,18 @@ def main():
     if args.max_issues < 0 or args.batch_size < 1 or not 5 <= args.max_length <= 512:
         parser.error("Use nonnegative issue limit, positive batch size and 5–512 tokens")
     args.output.mkdir(parents=True, exist_ok=False)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"Loading {MODELS[args.model]} on {device}, batch size {args.batch_size}, "
-          f"chunk size {args.chunk_size}, results in {args.output}", flush=True)
-    encoder = Encoder(args.model, device, args.batch_size, args.max_length)
-    summary = dict(model=MODELS[args.model], max_length=args.max_length, max_issues=args.max_issues,
-                   batch_size=args.batch_size, chunk_size=args.chunk_size, repositories={})
+    summary = dict(model=MODELS[args.model], max_issues=args.max_issues,
+                   chunk_size=args.chunk_size, repositories={})
+    if args.model == "qwen3":
+        encoder = None
+        summary.update(source="precomputed", device="cpu")
+        print(f"Ranking stored Qwen3 vectors on CPU, results in {args.output}", flush=True)
+    else:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        print(f"Loading {MODELS[args.model]} on {device}, batch size {args.batch_size}, "
+              f"chunk size {args.chunk_size}, results in {args.output}", flush=True)
+        encoder = Encoder(args.model, device, args.batch_size, args.max_length)
+        summary.update(max_length=args.max_length, batch_size=args.batch_size)
     if args.model == "codesage":
         summary["revision"] = CODESAGE_REVISION
     all_rows = []
@@ -322,7 +392,8 @@ def main():
         all_rows.extend(rows)
         summary["repositories"][repo] = summarize(rows)
         print(repo, summarize(rows), flush=True)
-    summary["final_batch_limit"] = encoder.batch_size
+    if encoder is not None:
+        summary["final_batch_limit"] = encoder.batch_size
     summary["overall"] = summarize(all_rows)
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2))
     print("Overall", summary["overall"], flush=True)

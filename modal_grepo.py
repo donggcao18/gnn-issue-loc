@@ -88,9 +88,9 @@ def check_dependencies():
 
 
 @app.function(image=image, volumes=volumes, timeout=7200, cpu=1, memory=4096)
-def check_dense_inputs(dataset_root: str, repos: str):
+def check_dense_inputs(dataset_root: str, repos: str, models: str = ""):
     """Check the shared environment and existing inputs without modifying the dataset."""
-    run_script("dense_inputs.py", [dataset_root, *repos.split(",")],
+    run_script("dense_inputs.py", [dataset_root, *repos.split(","), "--models", models],
                env={**os.environ, "PYTHONPATH": ""}, read_only=True)
 
 
@@ -113,6 +113,13 @@ def run_dense(model, dataset_root, repos, batch_size, max_issues, chunk_size):
     with (Path(output) / f"{first_repo}.jsonl").open(encoding="utf8") as stream:
         result["example"] = json.loads(next(stream))
     return result
+
+
+@app.function(image=image, **resources)
+def qwen3(dataset_root: str = "/data/datasets/Grepo-LFS", repos: str = "",
+          batch_size: int = 1024, max_issues: int = 0, chunk_size: int = 8192):
+    """Rank stored Qwen3 vectors on CPU. No encoder batches are needed."""
+    return run_dense("qwen3", dataset_root, repos, batch_size, max_issues, chunk_size)
 
 
 @app.function(image=image, gpu=training_gpu, **resources)
@@ -144,7 +151,7 @@ def dense(model: str, dataset_root: str, repos: str, result_file: str,
           batch_size: int = 1024, max_issues: int = 0, chunk_size: int = 8192):
     """Return only summary metrics and one example to the notebook."""
     jobs = {"unixcoder": unixcoder, "coderankembed": coderankembed,
-            "codesage": codesage, "codebert": codebert}
+            "codesage": codesage, "codebert": codebert, "qwen3": qwen3}
     if model not in jobs:
         raise ValueError(f"Choose a dense model from {list(jobs)}")
     result = jobs[model].remote(dataset_root, repos, batch_size, max_issues, chunk_size)

@@ -161,7 +161,7 @@ def main(plan_file: str, verify_only: bool = False):
 
 
 @app.local_entrypoint()
-def prepare_dense(dataset_root: str, repos: str):
+def prepare_dense(dataset_root: str, repos: str, models: str = ""):
     """Restore missing dense inputs on the selected Volume before any GPU job."""
     from tools.dense_inputs import dense_files
     from tools.modal_workflow import API, CONFIGS, inventory, names
@@ -181,7 +181,7 @@ def prepare_dense(dataset_root: str, repos: str):
         sizes = {}
     jobs = []
     for repo in selected:
-        rows = dense_files(repo, index)
+        rows = dense_files(repo, index, models.split(","))
         missing = [row for row in rows if sizes.get(str(prefix / row[0])) != row[1]]
         print(f"{repo}: reusing {len(rows) - len(missing)}/{len(rows)} files on {volume_name}")
         if missing:
